@@ -15,7 +15,7 @@ from datetime import datetime
 from typing import Any
 from urllib.parse import quote
 
-from . import phase
+from . import nav, phase
 
 CSS = """
 :root{--bg:#f6f6f4;--card:#fff;--ink:#1d1d1b;--mute:#6b6b66;--line:#e2e2dd;--ok:#2f7d4f;--warn:#b26b00;--bad:#b3261e}
@@ -204,14 +204,10 @@ def render(
         '<!doctype html><html lang="en"><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width,initial-scale=1">'
         '<meta http-equiv="refresh" content="30"><title>print-warden</title>'
-        f"<style>{CSS}</style></head><body><main>"
-        f'<h1>print-warden <span class="mute">{_e(data.get("version"))} · {now:%H:%M}</span>'
+        f"<style>{CSS}{nav.CSS}</style></head><body><main>"
+        + nav.bar("status", token, inbox_count)
+        + f'<h1>print-warden <span class="mute">{_e(data.get("version"))} · {now:%H:%M}</span>'
         + (' <span class="warn">· away</span>' if data.get("away") else "")
-        + (
-            f' <span class="{"warn" if inbox_count else "mute"}">· <a href="/inbox">inbox ({inbox_count})</a></span>'
-            if inbox_count is not None
-            else ""
-        )
         + "</h1>"
         + note
         + f'<div class="grid">{"".join(cards)}</div></main></body></html>'

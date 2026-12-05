@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Tabs on every page: Status, Inbox (with its count), Add a print, Spools, Health (JSON), and Spoolman's own UI
+  when `spoolman.url` is set. A page opened with `?token=` keeps it on the tabs that take the token.
+
 ## 0.15.0
 
 Since 0.14.0: the sign-off finish line (`validate sign … --na`, `validate ready`).

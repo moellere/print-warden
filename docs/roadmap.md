@@ -520,3 +520,13 @@ Done when: a print heating up reads as heating, not as a stuck "printing 0 %".
 
 Done when: `validate ready` reads "Ready for 1.0" on the operator's warden.
 
+## Phase 48 — Tabs between the pages ✅ (build)
+
+- ✅ `nav.bar` puts one tab bar on `/status`, `/inbox`, `/stage` and `/spools`: Status, Inbox (shown when sign-in is
+  on, with the waiting count for a signed-in reader), Add a print, Spools, Health (JSON), and Spoolman's own UI in a
+  new tab when `spoolman.url` is set. The current page is marked.
+- ✅ A page opened with `?token=` carries the token on the tabs that accept it (Status, Add a print, Spools); the
+  inbox takes only the sign-in and `/healthz` is open, so their links never carry it.
+
+Done when: every page reaches every other in one tap.
+

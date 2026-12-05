@@ -19,6 +19,8 @@ from collections.abc import Sequence
 from typing import Any, Protocol
 from urllib.parse import quote
 
+from . import nav
+
 KEY = "prompt:"
 ANSWER = "answer:"
 MAX_AGE_S = 7 * 86400
@@ -202,8 +204,9 @@ def render(
     head = (
         '<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,'
         f'initial-scale=1"><meta http-equiv="refresh" content="60"><title>Inbox · print warden</title>'
-        f"<style>{css}form.act button{{margin:2px 0}}</style></head><body><main>"
-        '<h1>Inbox <span class="mute">· <a href="/status">status</a></span></h1>'
+        f"<style>{css}{nav.CSS}form.act button{{margin:2px 0}}</style></head><body><main>"
+        + nav.bar("inbox", inbox_count=len(prompts))
+        + "<h1>Inbox</h1>"
     )
     notes = (f'<p class="ok">{_e(message)}</p>' if message else "") + (
         f'<p class="bad">{_e(error)}</p>' if error else ""

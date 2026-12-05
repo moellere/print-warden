@@ -19,6 +19,7 @@ import time
 from typing import Any
 from urllib.parse import quote
 
+from . import nav
 from .status import CSS
 
 _PROCESS_SECRET = os.urandom(32)
@@ -59,12 +60,14 @@ def _action(path: str, token: str | None) -> str:
     return _e(path + (f"?token={quote(token)}" if token else ""))
 
 
-def _page(title: str, body: str) -> str:
+def _page(
+    title: str, body: str, token: str | None = None, current: str = "stage"
+) -> str:
     return (
         '<!doctype html><html lang="en"><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width,initial-scale=1">'
-        f"<title>{_e(title)}</title><style>{CSS}{EXTRA_CSS}</style></head><body><main>"
-        f"<h1>{_e(title)}</h1>{body}</main></body></html>"
+        f"<title>{_e(title)}</title><style>{CSS}{EXTRA_CSS}{nav.CSS}</style></head><body><main>"
+        f"{nav.bar(current, token)}<h1>{_e(title)}</h1>{body}</main></body></html>"
     )
 
 
@@ -104,7 +107,7 @@ def form(
 <button type="submit">Slice</button>
 <p class="mute">Slicing takes up to a minute. Nothing prints from this page: a queued job is offered on the phone.</p>
 </form></section>"""
-    return _page("Add a print", body)
+    return _page("Add a print", body, token)
 
 
 def sliced(job: dict[str, Any], csrf: str, token: str | None) -> str:
@@ -131,7 +134,7 @@ def sliced(job: dict[str, Any], csrf: str, token: str | None) -> str:
 <form method="post" action="{_action("/stage/queue", token)}">{hidden}<button type="submit">Add to queue</button></form>
 <form method="post" action="{_action("/stage/discard", token)}">{hidden}<button class="alt" type="submit">Discard</button></form>
 </div></section>"""
-    return _page("Sliced", body)
+    return _page("Sliced", body, token)
 
 
 def done(message: str, token: str | None) -> str:
@@ -140,4 +143,5 @@ def done(message: str, token: str | None) -> str:
         f'<section class="card"><p>{_e(message)}</p>'
         f'<p><a href="{_action("/stage", token)}">Add another</a> · '
         f'<a href="{_action("/status", token)}">Status</a></p></section>',
+        token,
     )
