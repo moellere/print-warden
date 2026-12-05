@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- A **Health** page (`/health`, the Health tab): per printer, the connection and its freshness, Klipper's state, the
+  last shutdown with cause and hint, printer-health findings, maintenance due, the last print and the week's
+  outcomes; then Home Assistant, Spoolman, Obico, sign-in, free storage and the version. `/healthz` is unchanged.
+
 ## 0.15.1
 
 Since 0.15.0: tabs between the pages. **Upgrade notes:** no config changes are needed.

@@ -530,3 +530,15 @@ Done when: `validate ready` reads "Ready for 1.0" on the operator's warden.
 
 Done when: every page reaches every other in one tap.
 
+## Phase 49 — A readable Health page ✅ (build)
+
+- ✅ `/health` (the Health tab) renders the `/healthz` facts for a person, plus what only a signed-in reader sees:
+  per printer, Moonraker's connection and update age (amber after 30 s), Klipper's state, the activity, the last
+  shutdown with its cause and hint, the hourly printer-health findings in full, maintenance due, the power device,
+  the last print and the week's outcomes.
+- ✅ A warden card: Home Assistant and Spoolman reachability (checked at most every minute), the Obico webhook and
+  browser sign-in (on or off), free storage (amber under 2 GB) and the version. The raw JSON is linked.
+- `/healthz` itself is unchanged: it is the api-1 contract homelab-helper reads.
+
+Done when: the Health tab says why a printer is unavailable without reading JSON.
+

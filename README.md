@@ -447,9 +447,14 @@ not printing. It does what the phone's tap does: the bed is marked clear (a labe
 set up) and the next queued job is offered. Starts and cancels stay on the phone.
 
 Every page a person uses carries the same tabs: **Status**, **Inbox** (with the count of waiting prompts, when
-sign-in is on), **Add a print** (`/stage`), **Spools**, **Health (JSON)** (`/healthz`) and, with `spoolman.url`
+sign-in is on), **Add a print** (`/stage`), **Spools**, **Health** (`/health`) and, with `spoolman.url`
 set, **Spoolman ↗**, which opens Spoolman's own UI. A page opened with `?token=` keeps the token on the tabs that
 take it.
+
+**Health** shows, per printer, the Moonraker connection and how fresh its last update is, Klipper's state, the last
+shutdown with its cause and hint, printer-health findings, maintenance due, the last print and the week's outcomes;
+then the warden's own connections (Home Assistant, Spoolman, Obico, sign-in), free storage and the version. It links
+the raw `/healthz` JSON, which stays the contract for monitors.
 
 Each printer card says what the printer is doing, in words: *heating: bed 62/80 °C*, *start sequence: homing,
 probing or a bed mesh*, *printing layer 12 of 84*, *complete; cooling*. Klipper reports "printing" from the moment the

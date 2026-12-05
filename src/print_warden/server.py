@@ -11,6 +11,7 @@ import hmac
 import json
 import logging
 import os
+import shutil
 import time
 import uuid
 from datetime import datetime, timedelta
@@ -40,6 +41,7 @@ from . import (
     failures,
     footprint,
     ha_entities,
+    healthpage,
     inbox,
     intake,
     moonraker,
@@ -2602,6 +2604,83 @@ async def health(_: Request) -> JSONResponse:
     return JSONResponse(health_report())
 
 
+_SERVICES: dict[str, Any] = {"at": 0.0, "data": None}
+SERVICES_CACHE_S = 60
+
+
+async def _services() -> dict[str, Any]:
+    """What the Health page says about the warden's own connections, checked at most every minute."""
+    if _SERVICES["data"] and time.time() - _SERVICES["at"] < SERVICES_CACHE_S:
+        return dict(_SERVICES["data"])
+    checks: dict[str, tuple[bool | None, str]] = {}
+    if HA:
+        try:
+            r = await HA._c.get("/api/", timeout=3)
+            checks["Home Assistant"] = (
+                r.status_code == 200,
+                f"HTTP {r.status_code}" if r.status_code != 200 else "reachable",
+            )
+        except httpx.HTTPError as e:
+            checks["Home Assistant"] = (False, str(e) or type(e).__name__)
+    else:
+        checks["Home Assistant"] = (None, "not configured")
+    if CFG.spoolman_url:
+        try:
+            async with httpx.AsyncClient(timeout=3) as c:
+                r = await c.get(f"{CFG.spoolman_url}/api/v1/health")
+            checks["Spoolman"] = (
+                r.status_code == 200,
+                "reachable" if r.status_code == 200 else f"HTTP {r.status_code}",
+            )
+        except httpx.HTTPError as e:
+            checks["Spoolman"] = (False, str(e) or type(e).__name__)
+    else:
+        checks["Spoolman"] = (None, "not configured")
+    checks["Obico webhook"] = (
+        (True, "secret set")
+        if CFG.obico_webhook_secret
+        else (None, "off (OBICO_WEBHOOK_SECRET unset)")
+    )
+    checks["Browser sign-in"] = (
+        (True, "on")
+        if CFG.operator_password
+        else (None, "off (PRINT_WARDEN_OPERATOR_PASSWORD unset)")
+    )
+    try:
+        free = shutil.disk_usage(CFG.storage_dir).free / 1e9
+    except OSError:
+        free = None
+    data = {"checks": checks, "free_gb": free, "version": __version__}
+    _SERVICES.update(at=time.time(), data=data)
+    return data
+
+
+def health_data() -> dict[str, Any]:
+    """The health report plus what only a signed-in reader may see: activity, findings in full, the last print."""
+    report = health_report()
+    for n, p in report["printers"].items():
+        w = _w(n)
+        p["activity"] = w.status()["activity"]
+        p["findings"] = json.loads(JOBS.kv_get(f"health_findings:{n}") or "[]")
+        p["power_device"] = w.p.power_device
+        last = next(iter(JOBS.list(n, 1, states=("done", "failed"))), None)
+        p["last_print"] = (
+            {k: last.get(k) for k in ("name", "state", "finished_at")} if last else None
+        )
+    return report
+
+
+async def health_page(request: Request) -> HTMLResponse:
+    return HTMLResponse(
+        healthpage.render(
+            health_data(),
+            await _services(),
+            token=request.query_params.get("token"),
+            inbox_count=await _inbox_count(request),
+        )
+    )
+
+
 def _latest_snapshot(printer: str) -> str | None:
     d = CFG.storage_dir / "snapshots" / printer
     shots = (
@@ -3735,7 +3814,7 @@ class TokenAuth:
     and sign-in check the operator themselves: the token alone never answers a prompt."""
 
     OPEN = ("/healthz", "/obico/webhook", "/ha/action", "/inbox", "/signin", "/signout")
-    PAGES = ("/status", "/stage", "/spools")
+    PAGES = ("/status", "/stage", "/spools", "/health")
 
     def __init__(self, app: ASGIApp, token: str | None, password: str | None = None):
         self.app = app
@@ -3825,6 +3904,7 @@ app = Starlette(
     routes=[
         Route("/healthz", health),
         Route("/status", status_page),
+        Route("/health", health_page),
         Route("/inbox", inbox_page, methods=["GET", "POST"]),
         Route("/signin", signin_page, methods=["GET", "POST"]),
         Route("/signout", signout, methods=["POST"]),

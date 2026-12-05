@@ -110,6 +110,7 @@ Names and argument names; `?` marks an optional argument. Result fields are only
 | `/mcp` | MCP, Streamable HTTP |
 | `/upload` | model upload (multipart `file`) |
 | `/status` | the status page |
+| `/health` | the health page (the facts of `/healthz`, for a person) |
 | `/inbox` | the prompts still waiting, with their buttons (operator sign-in only) |
 | `/signin`, `/signout` | the operator's sign-in, with `PRINT_WARDEN_OPERATOR_PASSWORD` |
 | `/status/bed/<printer>` | the status page's Bed cleared button (POST with the page's CSRF token) |
@@ -121,7 +122,7 @@ Names and argument names; `?` marks an optional argument. Result fields are only
 | `/files/snapshots`, `/files/timelapse`, `/files/jobs` | snapshots, timelapses and job artifacts |
 | `/.well-known/oauth-protected-resource` | RFC 9728 metadata, served to remote requests when `server.oauth` is set |
 
-The pages' HTML is internal; their URLs and the token rule are stable. `/status`, `/stage` and `/spools` take the API
+The pages' HTML is internal; their URLs and the token rule are stable. `/status`, `/health`, `/stage` and `/spools` take the API
 token or the operator's sign-in cookie; `/inbox` takes only the sign-in.
 
 With `server.oauth` set, a remote request (one for the public hostname, or one a reverse proxy forwarded) reaches

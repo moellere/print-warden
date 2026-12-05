@@ -1,7 +1,8 @@
 """The tab bar every page a person uses carries: Status, Inbox, Add a print, Spools, Health, and Spoolman's own UI.
+Health is `/health`, the readable page; it links the raw `/healthz` JSON.
 
 The current page is marked. A page opened with `?token=` keeps it on the tabs that take the token (Status, Add a
-print, Spools); the Inbox takes only the operator's sign-in, and `/healthz` is open. The Inbox tab appears only when
+print, Spools, Health); the Inbox takes only the operator's sign-in. The Inbox tab appears only when
 sign-in is on, with the count of waiting prompts when the reader is signed in. `configure` is called once by the
 server with what it knows from the config, so the page renderers stay pure.
 """
@@ -19,7 +20,7 @@ nav.tabs a.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
 nav.tabs a.warn{border-color:var(--warn);color:var(--warn)}
 """
 
-_TOKEN_PAGES = ("status", "stage", "spools")
+_TOKEN_PAGES = ("status", "stage", "spools", "health")
 _SETTINGS: dict[str, object] = {"inbox": False, "spoolman": None}
 
 
@@ -38,7 +39,7 @@ def bar(current: str, token: str | None = None, inbox_count: int | None = None) 
     tabs += [
         ("stage", "/stage", "Add a print"),
         ("spools", "/spools", "Spools"),
-        ("healthz", "/healthz", "Health (JSON)"),
+        ("health", "/health", "Health"),
     ]
     out = []
     for key, path, label in tabs:
