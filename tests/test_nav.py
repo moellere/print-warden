@@ -44,7 +44,7 @@ def test_the_health_page_reads_like_a_person_would(monkeypatch):
         "printers": {
             "a": {"connected": True, "klippy": "ready", "last_update_s_ago": 2, "activity": "idle",
                   "maintenance_due": ["nozzle"], "findings": [{"kind": "config_changed", "detail": "max_velocity 300 -> 250"}],
-                  "last_print": {"name": "cube", "state": "failed", "finished_at": 1000.0}, "outcomes_7d": {"good": 3}},
+                  "last_print": {"name": "cube", "state": "failed", "finished_at": 1000.0}, "outcomes_7d": {"failed": 1, "prints": 4}},
             "b": {"connected": False, "klippy": "shutdown", "last_update_s_ago": 400,
                   "last_shutdown": {"cause": "emergency_stop", "hint": "M112 was sent", "s_ago": 120, "expected": False}},
         },
@@ -62,7 +62,9 @@ def test_the_health_page_reads_like_a_person_would(monkeypatch):
     assert "emergency stop, 2 min ago" in page and "M112 was sent" in page
     assert "config changed" in page and "max_velocity 300 -&gt; 250" in page
     assert (
-        "cube · failed · 60 min ago" in page and "nozzle" in page and "3 good" in page
+        "cube · failed · 60 min ago" in page
+        and "nozzle" in page
+        and "4 print(s), 1 failed" in page
     )
     assert (
         '<td class="r warn">1.5 GB free' in page

@@ -96,7 +96,15 @@ def _printer(name: str, p: dict[str, Any], now: float) -> str:
     o = p.get("outcomes_7d") or {}
     if o:
         rows.append(
-            _row("Last 7 days", _e(", ".join(f"{v} {k}" for k, v in sorted(o.items()))))
+            _row(
+                "Last 7 days",
+                _e(
+                    ", ".join(
+                        f"{v} print(s)" if k == "prints" else f"{v} {k}"
+                        for k, v in sorted(o.items(), key=lambda kv: kv[0] != "prints")
+                    )
+                ),
+            )
         )
     return f'<section class="card"><h2>{_e(name)}</h2><table>{"".join(rows)}</table></section>'
 
