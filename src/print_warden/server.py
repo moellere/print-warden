@@ -42,6 +42,7 @@ from . import (
     footprint,
     ha_entities,
     healthpage,
+    historypage,
     inbox,
     intake,
     moonraker,
@@ -2757,6 +2758,85 @@ async def status_page(request: Request) -> HTMLResponse:
     )
 
 
+async def history_page(request: Request) -> Response:
+    """`/history`: past prints with filters. A signed-in operator can label an unlabelled print (kept under Recent,
+    with Undo) or reprint one (queued; it starts only on a tap)."""
+    q = request.query_params
+    printer = q.get("printer") if q.get("printer") in WATCHERS else None
+    which = str(q.get("outcome") or "all")
+    if which not in historypage.OUTCOMES:
+        which = "all"
+    try:
+        days = max(1, min(365, int(q.get("days") or 30)))
+    except ValueError:
+        days = 30
+    operator = _operator(request)
+    message = error = None
+    code = 200
+    if request.method == "POST":
+        if not operator:
+            return HTMLResponse("sign in first", status_code=403)
+        form, refused = await _stage_form(request)
+        action, jid = str(form.get("action") or ""), str(form.get("job_id") or "")
+        try:
+            if refused:
+                raise PermissionError(refused)
+            job = JOBS.get(jid)
+            if action == "reprint":
+                res = await reprint(jid, "the history page")
+                message = f"{job['name']}: queued again on {job['printer']} ({res.get('queue', {}).get('action', 'queued')})."
+            elif action == "good" or action in outcome.REASONS:
+                label_job(
+                    jid,
+                    "good" if action == "good" else "failed",
+                    None if action == "good" else action,
+                    "the history page",
+                )
+                inbox.remember(
+                    JOBS,
+                    {
+                        "at": time.time(),
+                        "action": f"PRINT_WARDEN_OUTCOME_{jid}:{action}",
+                        "verb": "OUTCOME",
+                        "arg": f"{jid}:{action}",
+                        "via": "the history page",
+                        "choice": "Good"
+                        if action == "good"
+                        else f"Failed: {action.replace('_', ' ')}",
+                        "title": f"{job['name']} on {job['printer']}",
+                        "refused": None,
+                    },
+                )
+                message = f"{job['name']}: labelled {action.replace('_', ' ')} (Undo is under Recent in the inbox)."
+            else:
+                raise ValueError(f"unknown action {action!r}")
+        except PermissionError as e:
+            error, code = str(e), 403
+        except (KeyError, ValueError, httpx.HTTPError) as e:
+            error, code = str(e).strip("'"), 409
+    rows = [
+        _job_public(j)
+        for j in reversed(JOBS.since(time.time() - days * 86400))
+        if j["state"] in ("printing", "done", "failed") and not calibration.is_fault(j)
+    ]
+    return HTMLResponse(
+        historypage.render(
+            rows,
+            list(WATCHERS),
+            printer,
+            which,
+            days,
+            csrf=stage.csrf_token(CFG.api_token),
+            token=q.get("token"),
+            operator=operator,
+            inbox_count=await _inbox_count(request),
+            message=message,
+            error=error,
+        ),
+        status_code=code,
+    )
+
+
 async def queue_page(request: Request) -> Response:
     """`/queue`: a signed-in operator reorders, offers or skips a staged job from `/status`. Nothing here starts a
     print; a Skip is kept under Recent in the inbox, with Undo."""
@@ -3884,7 +3964,7 @@ class TokenAuth:
         "/signin",
         "/signout",
     )
-    PAGES = ("/status", "/stage", "/spools", "/health")
+    PAGES = ("/status", "/stage", "/spools", "/health", "/history")
 
     def __init__(self, app: ASGIApp, token: str | None, password: str | None = None):
         self.app = app
@@ -3975,6 +4055,7 @@ app = Starlette(
         Route("/healthz", health),
         Route("/status", status_page),
         Route("/health", health_page),
+        Route("/history", history_page, methods=["GET", "POST"]),
         Route("/inbox", inbox_page, methods=["GET", "POST"]),
         Route("/queue", queue_page, methods=["POST"]),
         Route("/signin", signin_page, methods=["GET", "POST"]),

@@ -84,3 +84,37 @@ def test_the_health_route_takes_the_token_or_the_sign_in():
         and "Home Assistant" in page.text
     )
     assert c.get("/healthz").json()["api"] == 1  # the monitor contract is unchanged
+
+
+def test_history_filters_and_summarises():
+    from print_warden import historypage
+
+    rows = [
+        {"id": "1", "name": "cube", "printer": "a", "state": "done", "outcome": "good", "created": 0, "finished_at": 10,
+         "print_duration_s": 3600, "grams_used": 12, "material": "PLA", "quality": "draft", "timelapse_url": "/t.mp4"},
+        {"id": "2", "name": "vase", "printer": "b", "state": "failed", "created": 0, "finished_at": 20,
+         "failure_cause": "move_out_of_range", "failure_detail": "G1 X9999", "material": "PETG"},
+        {"id": "3", "name": "clip", "printer": "a", "state": "done", "created": 0, "finished_at": 30},
+    ]  # fmt: skip
+    page = historypage.render(
+        rows, ["a", "b"], None, "all", 30, csrf="c", token="t", operator=True
+    )
+    assert (
+        "3 print(s) in 30 days, 0 failed" in page
+    )  # unlabelled failures count once labelled
+    assert "move out of range (1)" in page and "Good per printer: a 2/2, b 1/1" in page
+    assert (
+        '<a href="/t.mp4">timelapse</a>' in page
+        and "move out of range: G1 X9999" in page
+    )
+    assert (
+        page.count('value="reprint"') == 3 and page.count('value="good"') == 2
+    )  # only unlabelled get labels
+    assert "printer=a" in page and "token=t" in page  # filter links keep the token
+    only_a = historypage.render(rows, ["a", "b"], "a", "unlabelled", 30)
+    assert (
+        "clip" in only_a
+        and "cube" not in only_a
+        and "vase" not in only_a
+        and 'value="reprint"' not in only_a
+    )

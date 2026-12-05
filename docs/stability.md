@@ -111,6 +111,7 @@ Names and argument names; `?` marks an optional argument. Result fields are only
 | `/upload` | model upload (multipart `file`) |
 | `/status` | the status page |
 | `/health` | the health page (the facts of `/healthz`, for a person) |
+| `/history` | past prints with filters; label and reprint (POST, operator sign-in only) |
 | `/inbox` | the prompts still waiting, with their buttons (operator sign-in only) |
 | `/queue` | the status page's queue controls: reorder, offer, skip (POST, operator sign-in only) |
 | `/signin`, `/signout` | the operator's sign-in, with `PRINT_WARDEN_OPERATOR_PASSWORD` |
@@ -123,7 +124,7 @@ Names and argument names; `?` marks an optional argument. Result fields are only
 | `/files/snapshots`, `/files/timelapse`, `/files/jobs` | snapshots, timelapses and job artifacts |
 | `/.well-known/oauth-protected-resource` | RFC 9728 metadata, served to remote requests when `server.oauth` is set |
 
-The pages' HTML is internal; their URLs and the token rule are stable. `/status`, `/health`, `/stage` and `/spools` take the API
+The pages' HTML is internal; their URLs and the token rule are stable. `/status`, `/history`, `/health`, `/stage` and `/spools` take the API
 token or the operator's sign-in cookie; `/inbox` takes only the sign-in.
 
 With `server.oauth` set, a remote request (one for the public hostname, or one a reverse proxy forwarded) reaches

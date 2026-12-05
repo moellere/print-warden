@@ -553,3 +553,16 @@ Done when: the Health tab says why a printer is unavailable without reading JSON
 
 Done when: queued jobs are reordered and skipped without opening chat.
 
+## Phase 51 — Print history ✅ (build)
+
+- ✅ `/history` (the History tab): prints of the last `days` (30 by default), newest first, filtered by printer and
+  by outcome (good, failed, unlabelled); fault tests are left out as they are from the stats. Each print shows
+  material and quality, finish time, duration, grams, cost and kWh, the label or state, the Klipper failure cause
+  and detail, the slicer preview, the timelapse and the model's page.
+- ✅ A summary: prints, failures, hours and grams, good prints per printer, the three commonest Klipper errors.
+- ✅ Signed in: Good / Failed-with-a-reason on an unlabelled print (`label_job`, recorded under Recent with Undo) and
+  Reprint on any finished one (`reprint`: queued, offered like any job, started only on a tap).
+- The end-of-print photo is not kept on the job, so the card shows the slicer preview and the timelapse.
+
+Done when: last week's failed print is found, its cause read and it is requeued from the browser.
+

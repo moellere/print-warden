@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- A **History** page (`/history`, the History tab): the last 30 days of prints, filtered by printer and outcome, with
+  a summary, failure causes, previews and timelapses. Signed in, label an unlabelled print (with Undo) or Reprint
+  one; a reprint is queued and starts only on a tap.
 - Queue controls on `/status` for a signed-in operator: Top, ↑, ↓, Offer now and Skip on each queued job. Skip is
   kept under Recent in the inbox with Undo; none of them starts a print.
 - A **Health** page (`/health`, the Health tab): per printer, the connection and its freshness, Klipper's state, the

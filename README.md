@@ -446,7 +446,7 @@ dry. It refreshes every 30 s. Its one button is **Bed cleared**, on a printer wh
 not printing. It does what the phone's tap does: the bed is marked clear (a labelled check where a bed camera is
 set up) and the next queued job is offered. Starts and cancels stay on the phone.
 
-Every page a person uses carries the same tabs: **Status**, **Inbox** (with the count of waiting prompts, when
+Every page a person uses carries the same tabs: **Status**, **History**, **Inbox** (with the count of waiting prompts, when
 sign-in is on), **Add a print** (`/stage`), **Spools**, **Health** (`/health`) and, with `spoolman.url`
 set, **Spoolman ↗**, which opens Spoolman's own UI. A page opened with `?token=` keeps the token on the tabs that
 take it.
@@ -455,6 +455,13 @@ Signed in (not with the token alone), each queued job on `/status` has **Top**, 
 **Skip**. Reordering changes which job the queue offers next; Offer now sends that job's Start offer to the phone and
 the inbox; Skip is listed under Recent in the inbox, with Undo. None of them starts a print. Moving a job to another
 printer means slicing it again for that printer, so it stays a new submission.
+
+**History** lists the last 30 days of prints (`?days=` for more), newest first, filtered by printer and by outcome
+(good, failed, unlabelled). Each shows material and quality, time, grams, cost, kWh, how it ended, the Klipper
+failure cause, the slicer preview, the timelapse and the model's page. A summary on top gives prints, failures,
+hours, grams, good prints per printer and the commonest Klipper errors. Signed in, an unlabelled print has Good and
+Failed-with-a-reason buttons (Undo under Recent in the inbox) and every finished print a **Reprint**, which queues
+the same gcode; it starts only on a tap.
 
 **Health** shows, per printer, the Moonraker connection and how fresh its last update is, Klipper's state, the last
 shutdown with its cause and hint, printer-health findings, maintenance due, the last print and the week's outcomes;

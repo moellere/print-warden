@@ -20,7 +20,7 @@ nav.tabs a.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
 nav.tabs a.warn{border-color:var(--warn);color:var(--warn)}
 """
 
-_TOKEN_PAGES = ("status", "stage", "spools", "health")
+_TOKEN_PAGES = ("status", "history", "stage", "spools", "health")
 _SETTINGS: dict[str, object] = {"inbox": False, "spoolman": None}
 
 
@@ -33,6 +33,7 @@ def bar(current: str, token: str | None = None, inbox_count: int | None = None) 
     """The tabs, `current` (status, inbox, stage, spools) marked."""
     e = html.escape
     tabs: list[tuple[str, str, str]] = [("status", "/status", "Status")]
+    tabs.append(("history", "/history", "History"))
     if _SETTINGS["inbox"]:
         label = "Inbox" + (f" ({inbox_count})" if inbox_count is not None else "")
         tabs.append(("inbox", "/inbox", label))

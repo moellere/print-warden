@@ -427,3 +427,51 @@ def test_the_queue_is_managed_from_status_by_the_operator_only(op, clean_queues)
     )
     stale = op.post("/queue", data={"csrf": csrf, "action": "up", "job_id": a["id"]})
     assert stale.status_code == 409 and "no longer queued" in stale.text
+
+
+def test_history_labels_with_undo_and_reprints(
+    op, clean_queues, ready, monkeypatch, tmp_path
+):
+    gcode = server.CFG.storage_dir / "jobs" / "testp" / "history-test" / "p.gcode"
+    gcode.parent.mkdir(parents=True, exist_ok=True)
+    gcode.write_text("G1 X1\n")
+    j = server.JOBS.transition(
+        server.JOBS.transition(_staged(gcode=str(gcode))["id"], "printing")["id"],
+        "done",
+    )
+    assert "<h2>part" in op.get("/history?token=test-token").text
+    csrf = server.stage.csrf_token(server.CFG.api_token)
+    assert (
+        op.post(
+            "/history?token=test-token",
+            data={"csrf": csrf, "action": "good", "job_id": j["id"]},
+        ).status_code
+        == 403
+    )
+    _sign_in(op)
+    r = op.post(
+        "/history", data={"csrf": csrf, "action": "adhesion", "job_id": j["id"]}
+    )
+    assert r.status_code == 200 and "labelled adhesion" in r.text
+    job = server.JOBS.get(j["id"])
+    assert (job["outcome"], job["outcome_reason"], job["outcome_by"]) == (
+        "failed",
+        "adhesion",
+        "the history page",
+    )
+    uid = _undo_id(op.get("/inbox").text, "Failed: adhesion")
+    assert op.post("/inbox", data={"csrf": csrf, "undo": uid}).status_code == 200
+    assert server.JOBS.get(j["id"])["outcome"] is None
+    uploaded = []
+
+    async def upload(base, path, remote):
+        uploaded.append(remote)
+
+    monkeypatch.setattr(server.moonraker, "upload_gcode", upload)
+    r = op.post("/history", data={"csrf": csrf, "action": "reprint", "job_id": j["id"]})
+    assert (
+        r.status_code == 200
+        and "queued again on testp" in r.text
+        and len(uploaded) == 1
+    )
+    assert ready == []  # a reprint never starts by itself
