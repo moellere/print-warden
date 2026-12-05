@@ -123,6 +123,11 @@ upkeep:
 # digest:                          # a weekly summary on the phone: prints, failures, hours, grams, kWh, what is due
 #   day: sunday
 #   at: "18:00"                      # local time; sent at the first hourly pass after it (held while away)
+# ntfy:                            # optional: prompts also on an ntfy topic, buttons as signed one-time links
+#   url: https://ntfy.example.com  # your ntfy server (or https://ntfy.sh with an unguessable topic)
+#   topic: print-warden-7f3a
+#   token_env: NTFY_TOKEN          # an access token, if the topic needs one
+#   only: false                    # true: prompts go only to ntfy, not the Home Assistant app
 
 alerts:
   quiet_hours: "23:00-07:00"   # info/warning alerts and the first-layer prompt are held; critical always goes out
@@ -162,3 +167,5 @@ server:
   #   audience: the-oauth-client-id                                # the token's `aud`
   #   operator_groups: [print-operators]                           # every tool
   #   queue_groups: [print-family]                                 # look and queue, never start
+  #   pages: true                     # also serve the pages there, to operators signed in with the provider
+  #   client_id: the-browser-client-id  # the browser's OAuth client (redirect URI https://<host>/oauth/callback)

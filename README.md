@@ -415,6 +415,13 @@ Access:
 | `/files/{snapshots,timelapse,jobs}/…` | open, so the phone can load notification images; databases and uploaded models are never served |
 | `/healthz` | open |
 
+**ntfy (optional).** With an `ntfy:` section, every prompt also goes to an ntfy topic, or only there with
+`only: true`. Its buttons work like the phone's: each carries a one-time token signed with a secret only the warden
+holds (never the API token, which MCP clients have), good once, for a day, and only while its prompt is open. The
+phone must reach the warden (`server.public_url`) to tap, as it must for Home Assistant. Up to three buttons fit; a
+prompt with more, or one that asks for typed text, says "More choices in the inbox". Use your own ntfy server, or
+a topic name nobody can guess on ntfy.sh, since job names travel in the message.
+
 **Signing in from a browser.** Set `PRINT_WARDEN_OPERATOR_PASSWORD` in `.env` and restart. Opening `/status`,
 `/stage`, `/spools` or `/inbox` without the token then asks for that password once per browser and keeps you signed
 in for 30 days (an HttpOnly cookie; changing the password signs every browser out; five wrong tries lock sign-in for
@@ -433,7 +440,12 @@ Below the prompts, **Recent** lists the last day's answers: the button, the prom
 the web inbox) and when. A mistaken **Skip** (the job goes back to the queue), **outcome label** (cleared and asked
 again) or **Bed cleared** (the bed is occupied again, and an offer it led to is withdrawn) has an **Undo** while
 nothing has moved on since: the job is still skipped, the label is unchanged, no print has started. Start, Cancel
-and Resume acted on the printer and are listed without one.
+and Resume acted on the printer and are listed without one. Answers given in chat (bed clear, a label, a skip, a
+start with your quoted consent) are listed too, as "chat" with your words, and undone the same way.
+
+**The pages from away (optional).** With `server.oauth.pages: true` the public hostname also serves the pages, for
+operators who sign in with your identity provider and then the operator password; `?location=` on `/status` shows
+one place's printers. See `docs/operations.md`.
 
 **Remote access (optional).** To let other people use the warden from a hosted Claude app, publish `/mcp` on a public
 HTTPS hostname and set `server.oauth`. Remote requests then need a sign-in with your identity provider, and each
@@ -446,10 +458,27 @@ dry. It refreshes every 30 s. Its one button is **Bed cleared**, on a printer wh
 not printing. It does what the phone's tap does: the bed is marked clear (a labelled check where a bed camera is
 set up) and the next queued job is offered. Starts and cancels stay on the phone.
 
-Every page a person uses carries the same tabs: **Status**, **Inbox** (with the count of waiting prompts, when
-sign-in is on), **Add a print** (`/stage`), **Spools**, **Health (JSON)** (`/healthz`) and, with `spoolman.url`
+Every page a person uses carries the same tabs: **Status**, **History**, **Inbox** (with the count of waiting prompts, when
+sign-in is on), **Add a print** (`/stage`), **Spools**, **Health** (`/health`) and, with `spoolman.url`
 set, **Spoolman ↗**, which opens Spoolman's own UI. A page opened with `?token=` keeps the token on the tabs that
 take it.
+
+Signed in (not with the token alone), each queued job on `/status` has **Top**, **↑**, **↓**, **Offer now** and
+**Skip**. Reordering changes which job the queue offers next; Offer now sends that job's Start offer to the phone and
+the inbox; Skip is listed under Recent in the inbox, with Undo. None of them starts a print. Moving a job to another
+printer means slicing it again for that printer, so it stays a new submission.
+
+**History** lists the last 30 days of prints (`?days=` for more), newest first, filtered by printer and by outcome
+(good, failed, unlabelled). Each shows material and quality, time, grams, cost, kWh, how it ended, the Klipper
+failure cause, the slicer preview, the timelapse and the model's page. A summary on top gives prints, failures,
+hours, grams, good prints per printer and the commonest Klipper errors. Signed in, an unlabelled print has Good and
+Failed-with-a-reason buttons (Undo under Recent in the inbox) and every finished print a **Reprint**, which queues
+the same gcode; it starts only on a tap.
+
+**Health** shows, per printer, the Moonraker connection and how fresh its last update is, Klipper's state, the last
+shutdown with its cause and hint, printer-health findings, maintenance due, the last print and the week's outcomes;
+then the warden's own connections (Home Assistant, Spoolman, Obico, sign-in), free storage and the version. It links
+the raw `/healthz` JSON, which stays the contract for monitors.
 
 Each printer card says what the printer is doing, in words: *heating: bed 62/80 °C*, *start sequence: homing,
 probing or a bed mesh*, *printing layer 12 of 84*, *complete; cooling*. Klipper reports "printing" from the moment the

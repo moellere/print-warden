@@ -25,6 +25,12 @@ class OAuthConfig:
     groups_claim: str = "groups"
     operator_groups: tuple[str, ...] = ()
     queue_groups: tuple[str, ...] = ()
+    pages: bool = False
+    """Also serve the pages a person uses on the public hostname, behind a browser sign-in with the provider."""
+    client_id: str | None = None
+    client_secret: str | None = None
+    authorize_url: str | None = None
+    token_url: str | None = None
 
 
 @dataclass(frozen=True)
@@ -149,6 +155,17 @@ class Digest:
 
 
 @dataclass(frozen=True)
+class Ntfy:
+    """A second push channel: every prompt also goes to an ntfy topic, with its buttons as signed one-time links."""
+
+    url: str
+    topic: str
+    token: str | None = None
+    only: bool = False
+    """Send prompts to ntfy instead of the Home Assistant companion app (HA alerts and entities are unchanged)."""
+
+
+@dataclass(frozen=True)
 class Mqtt:
     host: str
     port: int = 1883
@@ -199,6 +216,7 @@ class Config:
     energy: Energy = Energy()
     presence: Presence | None = None
     digest: Digest | None = None
+    ntfy: Ntfy | None = None
 
 
 def _digest(raw: dict[str, Any] | None) -> Digest | None:
@@ -215,6 +233,19 @@ def _digest(raw: dict[str, Any] | None) -> Digest | None:
     return Digest(day=day_index(str(raw.get("day", "sunday"))), at=at)
 
 
+def _ntfy(raw: dict[str, Any] | None) -> Ntfy | None:
+    if not raw:
+        return None
+    if not (raw.get("url") and raw.get("topic")):
+        raise ValueError("ntfy needs url and topic")
+    return Ntfy(
+        url=str(raw["url"]).rstrip("/"),
+        topic=str(raw["topic"]),
+        token=os.environ.get(str(raw.get("token_env") or "NTFY_TOKEN")) or None,
+        only=bool(raw.get("only", False)),
+    )
+
+
 def _oauth(raw: dict[str, Any] | None) -> OAuthConfig | None:
     if not raw:
         return None
@@ -225,6 +256,14 @@ def _oauth(raw: dict[str, Any] | None) -> OAuthConfig | None:
         raise ValueError(
             "server.oauth needs operator_groups or queue_groups, or nobody could sign in"
         )
+    if raw.get("pages") and not raw.get("client_id"):
+        raise ValueError(
+            "server.oauth.pages needs client_id, the browser sign-in's OAuth client"
+        )
+    if raw.get("pages") and not raw.get("operator_groups"):
+        raise ValueError(
+            "server.oauth.pages needs operator_groups: only operators get the pages"
+        )
     return OAuthConfig(
         issuer=str(raw["issuer"]),
         resource=str(raw["resource"]).rstrip("/"),
@@ -234,6 +273,14 @@ def _oauth(raw: dict[str, Any] | None) -> OAuthConfig | None:
         groups_claim=str(raw.get("groups_claim") or "groups"),
         operator_groups=tuple(raw.get("operator_groups") or ()),
         queue_groups=tuple(raw.get("queue_groups") or ()),
+        pages=bool(raw.get("pages", False)),
+        client_id=raw.get("client_id"),
+        client_secret=os.environ.get(
+            str(raw.get("client_secret_env") or "PRINT_WARDEN_OAUTH_CLIENT_SECRET")
+        )
+        or None,
+        authorize_url=raw.get("authorize_url"),
+        token_url=raw.get("token_url"),
     )
 
 
@@ -338,6 +385,7 @@ SCHEMA: dict[str, Any] = {
         "oauth": {
             "issuer": None, "resource": None, "audience": None, "jwks_url": None, "scopes": None,
             "groups_claim": None, "operator_groups": None, "queue_groups": None,
+            "pages": None, "client_id": None, "client_secret_env": None, "authorize_url": None, "token_url": None,
         },
     },
     "slicer": {f.name: None for f in fields(SlicerConfig)},
@@ -354,6 +402,7 @@ SCHEMA: dict[str, Any] = {
         "plan_max_delay_hours": None,
     },
     "digest": {"day": None, "at": None},
+    "ntfy": {"url": None, "topic": None, "token_env": None, "only": None},
     "upkeep": {
         "reorder_below_g": None, "dry_after_days": ANY, "weigh_every_days": None, "todo_entity": None,
         "dry_boxes": [{"name": None, "entity": None, "max_pct": None}],
@@ -492,6 +541,7 @@ def load(path: str | Path) -> Config:
         else None,
         presence=_presence(raw.get("presence")),
         digest=_digest(raw.get("digest")),
+        ntfy=_ntfy(raw.get("ntfy")),
         energy=Energy(
             price_per_kwh=float(en["price_per_kwh"])
             if (en := raw.get("energy") or {}).get("price_per_kwh") is not None

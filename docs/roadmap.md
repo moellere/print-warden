@@ -530,3 +530,78 @@ Done when: `validate ready` reads "Ready for 1.0" on the operator's warden.
 
 Done when: every page reaches every other in one tap.
 
+## Phase 49 — A readable Health page ✅ (build)
+
+- ✅ `/health` (the Health tab) renders the `/healthz` facts for a person, plus what only a signed-in reader sees:
+  per printer, Moonraker's connection and update age (amber after 30 s), Klipper's state, the activity, the last
+  shutdown with its cause and hint, the hourly printer-health findings in full, maintenance due, the power device,
+  the last print and the week's outcomes.
+- ✅ A warden card: Home Assistant and Spoolman reachability (checked at most every minute), the Obico webhook and
+  browser sign-in (on or off), free storage (amber under 2 GB) and the version. The raw JSON is linked.
+- `/healthz` itself is unchanged: it is the api-1 contract homelab-helper reads.
+
+Done when: the Health tab says why a printer is unavailable without reading JSON.
+
+## Phase 50 — Manage the queue from the browser ✅ (build)
+
+- ✅ For a browser signed in as the operator (the token alone is not enough), each queued job on `/status` has
+  Top / ↑ / ↓ (the same reordering as `move_job`), Offer now (`request_start`: the Start offer goes to the phone
+  and the inbox) and Skip (`skip_job`, recorded under Recent with Undo). They post to `/queue` with the page's CSRF
+  token; a job that is no longer queued is refused with the reason.
+- ✅ A job with slice blockers is marked "blocked" in the queue.
+- Moving a job to another printer is left out: it needs a slice for that printer, so it is a new submission.
+
+Done when: queued jobs are reordered and skipped without opening chat.
+
+## Phase 51 — Print history ✅ (build)
+
+- ✅ `/history` (the History tab): prints of the last `days` (30 by default), newest first, filtered by printer and
+  by outcome (good, failed, unlabelled); fault tests are left out as they are from the stats. Each print shows
+  material and quality, finish time, duration, grams, cost and kWh, the label or state, the Klipper failure cause
+  and detail, the slicer preview, the timelapse and the model's page.
+- ✅ A summary: prints, failures, hours and grams, good prints per printer, the three commonest Klipper errors.
+- ✅ Signed in: Good / Failed-with-a-reason on an unlabelled print (`label_job`, recorded under Recent with Undo) and
+  Reprint on any finished one (`reprint`: queued, offered like any job, started only on a tap).
+- The end-of-print photo is not kept on the job, so the card shows the slicer preview and the timelapse.
+
+Done when: last week's failed print is found, its cause read and it is requeued from the browser.
+
+## Phase 47 — Chat answers in Recent ✅ (build)
+
+- ✅ `mark_bed_clear`, `label_print`, `skip_job` and `start_print` record their answer like a tap: `via` "chat", with
+  the quoted words (or the reason) beside the job, and a refused start's reason.
+- ✅ Undo follows the same rules as for taps: a chat label is cleared and asked again while unchanged (verb `LABEL`),
+  a chat Bed cleared while no print has started, a chat skip while the job is still skipped; a chat start has none.
+- The queue page's Skip uses the internal `_skip_job`, so it is recorded once, as "the queue on /status".
+
+Done when: a label given in chat is undone from the inbox.
+
+## Phase 43 — ntfy as a second push channel ✅ (build)
+
+- ✅ `ntfy: {url, topic, token_env, only}`: every prompt that goes through `notify_actionable` is also published to
+  the topic (JSON publish, `Authorization: Bearer` from `token_env`), or only there with `only: true`. A tap on the
+  message opens the inbox; the slicer preview or snapshot is attached.
+- ✅ Each button (up to three; typed replies stay in the inbox) is an ntfy `http` action posting a tap token to
+  `/ntfy/tap`. The token is the action and an expiry (a day), HMAC-signed with a random secret kept in the warden's
+  database, never the API token. The warden refuses a bad signature, an expired or reused token, and one whose
+  prompt is no longer open; otherwise it is the phone's tap (`via` "ntfy tap").
+
+Done when: a Start tapped in the ntfy app starts the print, and the same button does nothing a second time.
+
+## Phase 44 — The other location ✅ (build)
+
+- ✅ `server.oauth.pages` (with `client_id`, optional `client_secret_env`, `authorize_url`, `token_url`): the public
+  hostname serves `/status`, `/history`, `/health`, `/inbox`, `/stage`, `/spools`, `/queue`, sign-in and `/files` to a
+  browser session. `BrowserLogin` sends the browser to the provider (authorization code, PKCE S256, a state bound to
+  a 10-minute signed cookie), exchanges the code at `/oauth/callback`, checks the access token with the same
+  `TokenChecker` as `/mcp`, and gives an operator-group account an 8-hour session cookie signed with a key kept in
+  the warden's database. A queue-group account is refused. The pages then ask for the operator password as on the
+  LAN.
+- ✅ `/ntfy/tap` is served on the public hostname, so ntfy buttons work away from home (each token is signed and
+  single-use).
+- ✅ `/status?location=…` shows one place's printers, with chips when there is more than one location; History
+  already filters by printer.
+- A "prints away" section in the weekly digest is left for when both places print regularly.
+
+Done when: wyolax1's bed is cleared and its next print offered from another network.
+

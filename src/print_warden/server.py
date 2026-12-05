@@ -11,11 +11,13 @@ import hmac
 import json
 import logging
 import os
+import shutil
 import time
 import uuid
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 import httpx
 import uvicorn
@@ -40,11 +42,14 @@ from . import (
     failures,
     footprint,
     ha_entities,
+    healthpage,
+    historypage,
     inbox,
     intake,
     moonraker,
     mqtt_entities,
     nav,
+    ntfy,
     outcome,
     park,
     plan,
@@ -69,7 +74,7 @@ from .events import Event, EventStore
 from .ha import HAClient, obico_event_to_alert
 from .ha_events import watch_notification_actions
 from .jobs import JobStore
-from .remote import RemoteGate, install_tool_gate
+from .remote import BrowserLogin, RemoteGate, TokenChecker, install_tool_gate
 from .spoolman import Spoolman
 from .watcher import PrinterWatcher
 
@@ -86,6 +91,15 @@ if HA:
     HA.on_clear = lambda tag: inbox.clear(JOBS, tag)
     if CFG.operator_password:
         HA.inbox_url = f"{CFG.public_url}/inbox"
+    if CFG.ntfy:
+        NTFY = ntfy.Ntfy(
+            CFG.ntfy,
+            ntfy.secret(JOBS),
+            CFG.public_url,
+            click=HA.inbox_url,
+        )
+        HA.push = NTFY.send
+        HA.push_only = CFG.ntfy.only
 SPOOLMAN = Spoolman(CFG.spoolman_url) if CFG.spoolman_url else None
 BED = BedStore(CFG.storage_dir / "bed.db")
 WATCHERS: dict[str, PrinterWatcher] = {
@@ -405,8 +419,29 @@ async def mark_bed_clear(printer: str, authorized_by: str) -> dict[str, Any]:
     if not authorized_by or len(authorized_by.strip()) < 8:
         raise ValueError("authorized_by must quote the operator")
     out = await _w(printer).mark_clear(f"chat: {authorized_by.strip()}")
+    _chat_answer("BEDCLEAR", printer, "Bed cleared", printer, authorized_by)
     out["queue"] = await advance_queue(printer)
     return out
+
+
+def _chat_answer(
+    verb: str, arg: str, choice: str, what: str, quote: str, refused: str | None = None
+) -> None:
+    """An answer given in chat (through an MCP tool), kept under the inbox's Recent with the operator's quoted words,
+    so it can be undone there like a tap."""
+    inbox.remember(
+        JOBS,
+        {
+            "at": time.time(),
+            "action": f"PRINT_WARDEN_{verb}_{arg}",
+            "verb": verb,
+            "arg": arg,
+            "via": "chat",
+            "choice": choice,
+            "title": f'{what} — "{quote.strip()[:120]}"',
+            "refused": refused,
+        },
+    )
 
 
 @mcp.tool()
@@ -1562,12 +1597,33 @@ async def start_print(job_id: str, authorized_by: str) -> dict[str, Any]:
     job log); the deterministic policy still has to pass. Use request_start for the tap-to-start path instead."""
     if not authorized_by or len(authorized_by.strip()) < 8:
         raise ValueError("authorized_by must quote the operator's permission")
-    return await _start(job_id, f"chat: {authorized_by.strip()}")
+    res = await _start(job_id, f"chat: {authorized_by.strip()}")
+    _chat_answer(
+        "START",
+        job_id,
+        "Start",
+        f"{res['name']} on {res['printer']}",
+        authorized_by,
+        None if res["started"] else "start refused: " + "; ".join(res["blockers"]),
+    )
+    return res
 
 
 @mcp.tool()
 async def skip_job(job_id: str, reason: str = "") -> dict[str, Any]:
     """Mark a staged or awaiting job as skipped. Never touches a running print."""
+    out = await _skip_job(job_id, reason)
+    _chat_answer(
+        "SKIP",
+        job_id,
+        "Skip",
+        f"{out['name']} on {out['printer']}",
+        reason or "skipped in chat",
+    )
+    return out
+
+
+async def _skip_job(job_id: str, reason: str = "") -> dict[str, Any]:
     job = JOBS.get(job_id)
     if job["state"] == "printing":
         raise ValueError(
@@ -1823,8 +1879,8 @@ def _undo_why(e: dict[str, Any]) -> str | None:
             return (
                 None if JOBS.get(arg)["state"] == "skipped" else "the job has moved on"
             )
-        if verb == "OUTCOME":
-            jid, choice = outcome.parse(arg)
+        if verb in ("OUTCOME", "LABEL"):
+            jid, choice = outcome.parse(arg) if verb == "OUTCOME" else (arg, "label")
             if choice in ("failed", "more"):
                 return ""
             job = JOBS.get(jid)
@@ -1853,8 +1909,8 @@ async def _undo(e: dict[str, Any], via: str) -> None:
             await advance_queue(job["printer"])
         else:
             await request_start(arg)
-    elif verb == "OUTCOME":
-        jid, _ = outcome.parse(arg)
+    elif verb in ("OUTCOME", "LABEL"):
+        jid = outcome.parse(arg)[0] if verb == "OUTCOME" else arg
         job = JOBS.note(
             jid,
             f"undo: label cleared ({via})",
@@ -2378,6 +2434,14 @@ def label_print(
     nothing on the printer; it feeds printer_stats and the "failed before" warning on submit_job, and a later label
     replaces an earlier one."""
     job = label_job(job_id, result, reason, labelled_by)
+    choice = (
+        "Good"
+        if result == "good"
+        else "Failed" + (f": {reason.replace('_', ' ')}" if reason else "")
+    )
+    _chat_answer(
+        "LABEL", job_id, choice, f"{job['name']} on {job['printer']}", labelled_by
+    )
     return {k: job[k] for k in ("id", "name", "state", "outcome", "outcome_reason")}
 
 
@@ -2602,6 +2666,83 @@ async def health(_: Request) -> JSONResponse:
     return JSONResponse(health_report())
 
 
+_SERVICES: dict[str, Any] = {"at": 0.0, "data": None}
+SERVICES_CACHE_S = 60
+
+
+async def _services() -> dict[str, Any]:
+    """What the Health page says about the warden's own connections, checked at most every minute."""
+    if _SERVICES["data"] and time.time() - _SERVICES["at"] < SERVICES_CACHE_S:
+        return dict(_SERVICES["data"])
+    checks: dict[str, tuple[bool | None, str]] = {}
+    if HA:
+        try:
+            r = await HA._c.get("/api/", timeout=3)
+            checks["Home Assistant"] = (
+                r.status_code == 200,
+                f"HTTP {r.status_code}" if r.status_code != 200 else "reachable",
+            )
+        except httpx.HTTPError as e:
+            checks["Home Assistant"] = (False, str(e) or type(e).__name__)
+    else:
+        checks["Home Assistant"] = (None, "not configured")
+    if CFG.spoolman_url:
+        try:
+            async with httpx.AsyncClient(timeout=3) as c:
+                r = await c.get(f"{CFG.spoolman_url}/api/v1/health")
+            checks["Spoolman"] = (
+                r.status_code == 200,
+                "reachable" if r.status_code == 200 else f"HTTP {r.status_code}",
+            )
+        except httpx.HTTPError as e:
+            checks["Spoolman"] = (False, str(e) or type(e).__name__)
+    else:
+        checks["Spoolman"] = (None, "not configured")
+    checks["Obico webhook"] = (
+        (True, "secret set")
+        if CFG.obico_webhook_secret
+        else (None, "off (OBICO_WEBHOOK_SECRET unset)")
+    )
+    checks["Browser sign-in"] = (
+        (True, "on")
+        if CFG.operator_password
+        else (None, "off (PRINT_WARDEN_OPERATOR_PASSWORD unset)")
+    )
+    try:
+        free = shutil.disk_usage(CFG.storage_dir).free / 1e9
+    except OSError:
+        free = None
+    data = {"checks": checks, "free_gb": free, "version": __version__}
+    _SERVICES.update(at=time.time(), data=data)
+    return data
+
+
+def health_data() -> dict[str, Any]:
+    """The health report plus what only a signed-in reader may see: activity, findings in full, the last print."""
+    report = health_report()
+    for n, p in report["printers"].items():
+        w = _w(n)
+        p["activity"] = w.status()["activity"]
+        p["findings"] = json.loads(JOBS.kv_get(f"health_findings:{n}") or "[]")
+        p["power_device"] = w.p.power_device
+        last = next(iter(JOBS.list(n, 1, states=("done", "failed"))), None)
+        p["last_print"] = (
+            {k: last.get(k) for k in ("name", "state", "finished_at")} if last else None
+        )
+    return report
+
+
+async def health_page(request: Request) -> HTMLResponse:
+    return HTMLResponse(
+        healthpage.render(
+            health_data(),
+            await _services(),
+            token=request.query_params.get("token"),
+            inbox_count=await _inbox_count(request),
+        )
+    )
+
+
 def _latest_snapshot(printer: str) -> str | None:
     d = CFG.storage_dir / "snapshots" / printer
     shots = (
@@ -2619,6 +2760,8 @@ async def status_data() -> dict[str, Any]:
         p["material"] = JOBS.kv_get(f"loaded_material:{n}")
         p["queue_jobs"] = [
             {
+                "id": j["id"],
+                "blocked": bool(j.get("slice_blockers")),
                 "name": j["name"],
                 "material": j["material"],
                 "est_seconds": _corrected_est(j),
@@ -2664,14 +2807,193 @@ async def _inbox_count(request: Request) -> int | None:
     return len(await _inbox_prompts(time.time())) if _operator(request) else None
 
 
+def _by_location(data: dict[str, Any], request: Request) -> dict[str, Any]:
+    """`?location=` keeps only that location's printers; the list of locations goes along for the chips."""
+    places = sorted({w.p.location for w in WATCHERS.values() if w.p.location})
+    loc = request.query_params.get("location")
+    if loc in places:
+        data["printers"] = {
+            n: p for n, p in data["printers"].items() if WATCHERS[n].p.location == loc
+        }
+    data["locations"], data["location"] = places, loc if loc in places else None
+    return data
+
+
 async def status_page(request: Request) -> HTMLResponse:
+    return HTMLResponse(
+        status.render(
+            _by_location(await status_data(), request),
+            csrf=stage.csrf_token(CFG.api_token),
+            token=request.query_params.get("token"),
+            inbox_count=await _inbox_count(request),
+            operator=_operator(request),
+        )
+    )
+
+
+async def history_page(request: Request) -> Response:
+    """`/history`: past prints with filters. A signed-in operator can label an unlabelled print (kept under Recent,
+    with Undo) or reprint one (queued; it starts only on a tap)."""
+    q = request.query_params
+    printer = q.get("printer") if q.get("printer") in WATCHERS else None
+    which = str(q.get("outcome") or "all")
+    if which not in historypage.OUTCOMES:
+        which = "all"
+    try:
+        days = max(1, min(365, int(q.get("days") or 30)))
+    except ValueError:
+        days = 30
+    operator = _operator(request)
+    message = error = None
+    code = 200
+    if request.method == "POST":
+        if not operator:
+            return HTMLResponse("sign in first", status_code=403)
+        form, refused = await _stage_form(request)
+        action, jid = str(form.get("action") or ""), str(form.get("job_id") or "")
+        try:
+            if refused:
+                raise PermissionError(refused)
+            job = JOBS.get(jid)
+            if action == "reprint":
+                res = await reprint(jid, "the history page")
+                message = f"{job['name']}: queued again on {job['printer']} ({res.get('queue', {}).get('action', 'queued')})."
+            elif action == "good" or action in outcome.REASONS:
+                label_job(
+                    jid,
+                    "good" if action == "good" else "failed",
+                    None if action == "good" else action,
+                    "the history page",
+                )
+                inbox.remember(
+                    JOBS,
+                    {
+                        "at": time.time(),
+                        "action": f"PRINT_WARDEN_OUTCOME_{jid}:{action}",
+                        "verb": "OUTCOME",
+                        "arg": f"{jid}:{action}",
+                        "via": "the history page",
+                        "choice": "Good"
+                        if action == "good"
+                        else f"Failed: {action.replace('_', ' ')}",
+                        "title": f"{job['name']} on {job['printer']}",
+                        "refused": None,
+                    },
+                )
+                message = f"{job['name']}: labelled {action.replace('_', ' ')} (Undo is under Recent in the inbox)."
+            else:
+                raise ValueError(f"unknown action {action!r}")
+        except PermissionError as e:
+            error, code = str(e), 403
+        except (KeyError, ValueError, httpx.HTTPError) as e:
+            error, code = str(e).strip("'"), 409
+    rows = [
+        _job_public(j)
+        for j in reversed(JOBS.since(time.time() - days * 86400))
+        if j["state"] in ("printing", "done", "failed") and not calibration.is_fault(j)
+    ]
+    return HTMLResponse(
+        historypage.render(
+            rows,
+            list(WATCHERS),
+            printer,
+            which,
+            days,
+            csrf=stage.csrf_token(CFG.api_token),
+            token=q.get("token"),
+            operator=operator,
+            inbox_count=await _inbox_count(request),
+            message=message,
+            error=error,
+        ),
+        status_code=code,
+    )
+
+
+async def ntfy_tap(request: Request) -> JSONResponse:
+    """A button on an ntfy notification: a signed, one-time token for one prompt's action. It is refused when the
+    signature or expiry is wrong, when it was used before, or when the prompt is no longer open; otherwise it is the
+    phone's tap (`via` "ntfy tap")."""
+    token = (await request.body()).decode(errors="replace").strip()
+    action = ntfy.check(ntfy.secret(JOBS), token) if token else None
+    if not action:
+        return JSONResponse(
+            {"ok": False, "error": "invalid or expired"}, status_code=403
+        )
+    used = "tap_used:" + token.rsplit(".", 1)[-1][:32]
+    if JOBS.kv_get(used):
+        return JSONResponse({"ok": False, "error": "already used"}, status_code=409)
+    allowed = {
+        a[0] for p in await _inbox_prompts(time.time()) for a in p.get("actions") or []
+    }
+    if action not in allowed:
+        return JSONResponse(
+            {"ok": False, "error": "that prompt was already answered or withdrawn"},
+            status_code=409,
+        )
+    JOBS.kv_set(used, str(time.time()))
+    refused = await _on_ha_action(action, {}, via="ntfy tap")
+    return JSONResponse(
+        {"ok": not refused, "error": refused}, status_code=409 if refused else 200
+    )
+
+
+async def queue_page(request: Request) -> Response:
+    """`/queue`: a signed-in operator reorders, offers or skips a staged job from `/status`. Nothing here starts a
+    print; a Skip is kept under Recent in the inbox, with Undo."""
+    if not _operator(request):
+        return HTMLResponse("sign in first", status_code=403)
+    form, refused = await _stage_form(request)
+    action, jid = str(form.get("action") or ""), str(form.get("job_id") or "")
+    message = error = None
+    code = 200
+    try:
+        if refused:
+            raise PermissionError(refused)
+        job = JOBS.get(jid)
+        if job["state"] != "staged":
+            raise ValueError(f"{job['name']} is {job['state']}, no longer queued")
+        order = [j["id"] for j in JOBS.queue(job["printer"])]
+        i = order.index(jid)
+        if action in ("up", "down", "top"):
+            to = {"up": i - 1, "down": i + 1, "top": 0}[action]
+            move_job(jid, max(0, to))
+            message = f"{job['name']}: moved to position {max(0, to) + 1} on {job['printer']}."
+        elif action == "offer":
+            await request_start(jid)
+            message = f"{job['name']}: offered on the phone and in the inbox."
+        elif action == "skip":
+            await _skip_job(jid, "skipped from the queue on /status")
+            inbox.remember(
+                JOBS,
+                {
+                    "at": time.time(),
+                    "action": f"PRINT_WARDEN_SKIP_{jid}",
+                    "verb": "SKIP",
+                    "arg": jid,
+                    "via": "the queue on /status",
+                    "choice": "Skip",
+                    "title": f"{job['name']} on {job['printer']}",
+                    "refused": None,
+                },
+            )
+            message = f"{job['name']}: skipped (Undo is under Recent in the inbox)."
+        else:
+            raise ValueError(f"unknown action {action!r}")
+    except PermissionError as e:
+        error, code = str(e), 403
+    except (KeyError, ValueError) as e:
+        error, code = str(e).strip("'"), 409
     return HTMLResponse(
         status.render(
             await status_data(),
             csrf=stage.csrf_token(CFG.api_token),
-            token=request.query_params.get("token"),
+            message=message,
+            error=error,
             inbox_count=await _inbox_count(request),
-        )
+            operator=True,
+        ),
+        status_code=code,
     )
 
 
@@ -3734,8 +4056,17 @@ class TokenAuth:
     person uses also take the operator's sign-in cookie, and send a browser without either to `/signin`. `/inbox`
     and sign-in check the operator themselves: the token alone never answers a prompt."""
 
-    OPEN = ("/healthz", "/obico/webhook", "/ha/action", "/inbox", "/signin", "/signout")
-    PAGES = ("/status", "/stage", "/spools")
+    OPEN = (
+        "/healthz",
+        "/obico/webhook",
+        "/ha/action",
+        "/inbox",
+        "/queue",
+        "/ntfy/tap",
+        "/signin",
+        "/signout",
+    )
+    PAGES = ("/status", "/stage", "/spools", "/health", "/history")
 
     def __init__(self, app: ASGIApp, token: str | None, password: str | None = None):
         self.app = app
@@ -3825,7 +4156,11 @@ app = Starlette(
     routes=[
         Route("/healthz", health),
         Route("/status", status_page),
+        Route("/health", health_page),
+        Route("/history", history_page, methods=["GET", "POST"]),
         Route("/inbox", inbox_page, methods=["GET", "POST"]),
+        Route("/queue", queue_page, methods=["POST"]),
+        Route("/ntfy/tap", ntfy_tap, methods=["POST"]),
         Route("/signin", signin_page, methods=["GET", "POST"]),
         Route("/signout", signout, methods=["POST"]),
         Route("/status/bed/{printer}", bed_clear_page, methods=["POST"]),
@@ -3848,7 +4183,17 @@ app = Starlette(
 install_tool_gate(mcp)
 asgi: ASGIApp = TokenAuth(app, CFG.api_token, CFG.operator_password)
 if CFG.oauth:
-    asgi = RemoteGate(asgi, app, CFG.oauth)
+    _checker = TokenChecker(CFG.oauth)
+    _login = None
+    if CFG.oauth.pages:
+        _parts = urlsplit(CFG.oauth.resource)
+        _login = BrowserLogin(
+            CFG.oauth,
+            _checker,
+            ntfy.secret(JOBS, "remote_secret"),
+            f"{_parts.scheme}://{_parts.netloc}",
+        )
+    asgi = RemoteGate(asgi, app, CFG.oauth, _checker, _login)
 
 
 def main() -> None:

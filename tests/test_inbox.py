@@ -382,3 +382,124 @@ def test_a_start_cannot_be_undone(op, clean_queues, ready):
     _sign_in(op)
     page = op.get("/inbox").text
     assert "can&#x27;t be undone" in page and 'name="undo"' not in page
+
+
+def test_the_queue_is_managed_from_status_by_the_operator_only(op, clean_queues):
+    from tests.test_server import _queued
+
+    a, b, c = (_queued(name=n) for n in ("qa", "qb", "qc"))
+    token_page = op.get("/status?token=test-token").text
+    assert 'action="/queue"' not in token_page  # the token alone gets no queue buttons
+    csrf = server.stage.csrf_token(server.CFG.api_token)
+    assert (
+        op.post(
+            "/queue", data={"csrf": csrf, "action": "top", "job_id": c["id"]}
+        ).status_code
+        == 403
+    )
+    _sign_in(op)
+    page = op.get("/status").text
+    assert page.count('action="/queue"') == 3 and ">Offer now</button>" in page
+
+    def order():
+        return [j["name"] for j in server.JOBS.queue("testp")]
+
+    assert order() == ["qa", "qb", "qc"]
+    r = op.post("/queue", data={"csrf": csrf, "action": "top", "job_id": c["id"]})
+    assert (
+        r.status_code == 200
+        and "moved to position 1" in r.text
+        and order() == ["qc", "qa", "qb"]
+    )
+    op.post("/queue", data={"csrf": csrf, "action": "down", "job_id": c["id"]})
+    assert order() == ["qa", "qc", "qb"]
+    op.post("/queue", data={"csrf": csrf, "action": "up", "job_id": b["id"]})
+    assert order() == ["qa", "qb", "qc"]
+    r = op.post("/queue", data={"csrf": csrf, "action": "skip", "job_id": b["id"]})
+    assert "Undo is under Recent" in r.text and order() == ["qa", "qc"]
+    uid = _undo_id(op.get("/inbox").text, "Skip")
+    assert op.post("/inbox", data={"csrf": csrf, "undo": uid}).status_code == 200
+    assert "qb" in order() or server.JOBS.get(b["id"])["state"] == "awaiting_approval"
+    r = op.post("/queue", data={"csrf": csrf, "action": "offer", "job_id": a["id"]})
+    assert (
+        r.status_code == 200
+        and server.JOBS.get(a["id"])["state"] == "awaiting_approval"
+    )
+    stale = op.post("/queue", data={"csrf": csrf, "action": "up", "job_id": a["id"]})
+    assert stale.status_code == 409 and "no longer queued" in stale.text
+
+
+def test_history_labels_with_undo_and_reprints(
+    op, clean_queues, ready, monkeypatch, tmp_path
+):
+    gcode = server.CFG.storage_dir / "jobs" / "testp" / "history-test" / "p.gcode"
+    gcode.parent.mkdir(parents=True, exist_ok=True)
+    gcode.write_text("G1 X1\n")
+    j = server.JOBS.transition(
+        server.JOBS.transition(_staged(gcode=str(gcode))["id"], "printing")["id"],
+        "done",
+    )
+    assert "<h2>part" in op.get("/history?token=test-token").text
+    csrf = server.stage.csrf_token(server.CFG.api_token)
+    assert (
+        op.post(
+            "/history?token=test-token",
+            data={"csrf": csrf, "action": "good", "job_id": j["id"]},
+        ).status_code
+        == 403
+    )
+    _sign_in(op)
+    r = op.post(
+        "/history", data={"csrf": csrf, "action": "adhesion", "job_id": j["id"]}
+    )
+    assert r.status_code == 200 and "labelled adhesion" in r.text
+    job = server.JOBS.get(j["id"])
+    assert (job["outcome"], job["outcome_reason"], job["outcome_by"]) == (
+        "failed",
+        "adhesion",
+        "the history page",
+    )
+    uid = _undo_id(op.get("/inbox").text, "Failed: adhesion")
+    assert op.post("/inbox", data={"csrf": csrf, "undo": uid}).status_code == 200
+    assert server.JOBS.get(j["id"])["outcome"] is None
+    uploaded = []
+
+    async def upload(base, path, remote):
+        uploaded.append(remote)
+
+    monkeypatch.setattr(server.moonraker, "upload_gcode", upload)
+    r = op.post("/history", data={"csrf": csrf, "action": "reprint", "job_id": j["id"]})
+    assert (
+        r.status_code == 200
+        and "queued again on testp" in r.text
+        and len(uploaded) == 1
+    )
+    assert ready == []  # a reprint never starts by itself
+
+
+def test_chat_answers_are_in_recent_with_undo(op, clean_queues, ready):
+    import asyncio
+
+    j = server.JOBS.transition(
+        server.JOBS.transition(_staged()["id"], "printing")["id"], "done"
+    )
+    server.label_print(
+        j["id"], "failed", "operator in chat: 'that one failed, adhesion'", "adhesion"
+    )
+    server.BED.set_state("testp", "occupied", "test")
+    asyncio.run(server.mark_bed_clear("testp", "operator in chat: 'bed is clear'"))
+    s = server.JOBS.transition(
+        _staged()["id"], "awaiting_approval", approval_requested_at=time.time()
+    )
+    asyncio.run(server.start_print(s["id"], "operator in chat: 'yes, start it'"))
+    csrf = _sign_in(op)
+    page = op.get("/inbox").text
+    assert page.count("chat, just now") >= 3 and "that one failed, adhesion" in page
+    assert "can&#x27;t be undone" in page  # the chat Start
+    uid = _undo_id(page, "Failed: adhesion")
+    assert op.post("/inbox", data={"csrf": csrf, "undo": uid}).status_code == 200
+    assert server.JOBS.get(j["id"])["outcome"] is None
+    uid = _undo_id(op.get("/inbox").text, "Bed cleared")
+    assert (
+        uid is None
+    )  # a print has started since, so Bed cleared can no longer be undone

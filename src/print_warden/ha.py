@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable, Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from typing import Any, cast
 
 import httpx
@@ -25,6 +25,10 @@ class HAClient:
         self.on_prompt: Callable[..., None] | None = None
         """Told of every button prompt as it is sent (tag, title, message, actions, image): the web inbox."""
         self.on_clear: Callable[[str], None] | None = None
+        self.push: Callable[..., Awaitable[bool]] | None = None
+        """Another channel every prompt also goes to (ntfy): awaited with (tag, title, message, actions, image)."""
+        self.push_only = False
+        """Prompts go only to `push`, not to the companion app."""
         self.inbox_url: str | None = None
         """Where a tap on a prompt's body goes when no `click_url` is given (the inbox, when sign-in is on)."""
 
@@ -68,8 +72,15 @@ class HAClient:
         start page. The prompt is recorded for the inbox before it is sent, so a failed send is still answerable."""
         if self.on_prompt:
             self.on_prompt(tag or "print_warden_job", title, message, actions, image)
+        pushed = False
+        if self.push:
+            pushed = await self.push(
+                tag or "print_warden_job", title, message, actions, image
+            )
+            if self.push_only:
+                return pushed
         if not self.cfg.notify_service:
-            return False
+            return pushed
         domain, service = self.cfg.notify_service.split(".", 1)
         data: dict[str, Any] = {
             # (action, title) or (action, title, behavior): "textInput" asks for a typed reply (reply_text)
@@ -98,10 +109,10 @@ class HAClient:
                 f"/api/services/{domain}/{service}",
                 json={"title": title, "message": message, "data": data},
             )
-            return r.status_code < 300
+            return r.status_code < 300 or pushed
         except httpx.HTTPError as e:
             log.warning("actionable notify failed: %s", e)
-            return False
+            return pushed
 
     async def set_state(
         self, entity_id: str, state: str, attributes: dict[str, Any]

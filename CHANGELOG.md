@@ -1,5 +1,23 @@
 # Changelog
 
+## Unreleased
+
+- The pages from away: with `server.oauth.pages: true` (and a browser `client_id`), the public hostname serves the
+  pages to operator-group accounts that sign in with the identity provider (authorization code + PKCE, 8-hour
+  session), then the operator password. `/ntfy/tap` works there too. `/status?location=` shows one place.
+- ntfy as a second push channel (`ntfy:` with `url`, `topic`, `token_env`, `only`): every prompt goes to the topic
+  with up to three buttons, each a signed one-time link that runs the same handler as a phone tap.
+- Answers given in chat (`mark_bed_clear`, `label_print`, `skip_job`, `start_print`) are listed under Recent in the
+  inbox as "chat" with the quoted words, with Undo where a tap's answer would have one.
+- A **History** page (`/history`, the History tab): the last 30 days of prints, filtered by printer and outcome, with
+  a summary, failure causes, previews and timelapses. Signed in, label an unlabelled print (with Undo) or Reprint
+  one; a reprint is queued and starts only on a tap.
+- Queue controls on `/status` for a signed-in operator: Top, ↑, ↓, Offer now and Skip on each queued job. Skip is
+  kept under Recent in the inbox with Undo; none of them starts a print.
+- A **Health** page (`/health`, the Health tab): per printer, the connection and its freshness, Klipper's state, the
+  last shutdown with cause and hint, printer-health findings, maintenance due, the last print and the week's
+  outcomes; then Home Assistant, Spoolman, Obico, sign-in, free storage and the version. `/healthz` is unchanged.
+
 ## 0.15.1
 
 Since 0.15.0: tabs between the pages. **Upgrade notes:** no config changes are needed.

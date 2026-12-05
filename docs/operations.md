@@ -31,7 +31,7 @@ The pages a person uses (`/status`, `/stage`, `/spools`, `/inbox`) take a sign-i
 
 The password is the operator's, not a machine's: keep it out of MCP client configs and scripts, which use the
 token. The token alone opens `/status`, `/stage` and `/spools` as before, but never the inbox's buttons. The
-inbox is not served on the public hostname (`server.oauth` passes only `/mcp`); reach it on the LAN or a VPN.
+inbox is served on the public hostname only with `server.oauth.pages` (below); otherwise reach it on the LAN or a VPN.
 Five wrong passwords lock sign-in for 10 minutes, and each is logged with the client's address.
 
 ## Remote access
@@ -73,6 +73,32 @@ A queue-role caller can ask for a start (`request_start` puts the Start button o
 start one, waive blockers, clear the bed or edit spools. Each remote tool call is logged with the account's name.
 An account in neither group is refused with 403. Remote callers cannot upload a file; they print from a model page
 or a URL.
+
+### The pages on the public hostname (optional)
+
+With `pages: true`, the public hostname also serves the pages a person uses (`/status`, `/history`, `/health`,
+`/inbox`, `/stage`, `/spools`, their forms, and `/files` for their images), for operators only:
+
+1. **A second OAuth client** at the provider for the browser (authorization code + PKCE), with redirect URI
+   `https://<public host>/oauth/callback`. Its access tokens must carry the same `iss`, `aud` and groups as above.
+2. **Config:**
+
+   ```yaml
+   server:
+     oauth:
+       # ... as above ...
+       pages: true
+       client_id: the-browser-client-id
+       client_secret_env: PRINT_WARDEN_OAUTH_CLIENT_SECRET   # only if the provider issued a secret
+       # authorize_url / token_url: read from the issuer's /.well-known/openid-configuration unless set
+   ```
+
+3. **Sign in.** Opening a page sends the browser to the provider. An account in an operator group comes back with
+   an 8-hour session (a signed cookie); anyone else is refused. The page then asks for the operator password as on
+   the LAN, so a stolen provider session alone answers nothing.
+
+`/ntfy/tap` is served there too, so ntfy buttons work away from home: each carries its own signed one-time token.
+`/mcp` keeps its bearer-token rule, and `/healthz` stays LAN-only.
 
 ## First-run checklist
 
