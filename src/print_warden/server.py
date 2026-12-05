@@ -408,8 +408,29 @@ async def mark_bed_clear(printer: str, authorized_by: str) -> dict[str, Any]:
     if not authorized_by or len(authorized_by.strip()) < 8:
         raise ValueError("authorized_by must quote the operator")
     out = await _w(printer).mark_clear(f"chat: {authorized_by.strip()}")
+    _chat_answer("BEDCLEAR", printer, "Bed cleared", printer, authorized_by)
     out["queue"] = await advance_queue(printer)
     return out
+
+
+def _chat_answer(
+    verb: str, arg: str, choice: str, what: str, quote: str, refused: str | None = None
+) -> None:
+    """An answer given in chat (through an MCP tool), kept under the inbox's Recent with the operator's quoted words,
+    so it can be undone there like a tap."""
+    inbox.remember(
+        JOBS,
+        {
+            "at": time.time(),
+            "action": f"PRINT_WARDEN_{verb}_{arg}",
+            "verb": verb,
+            "arg": arg,
+            "via": "chat",
+            "choice": choice,
+            "title": f'{what} — "{quote.strip()[:120]}"',
+            "refused": refused,
+        },
+    )
 
 
 @mcp.tool()
@@ -1565,12 +1586,33 @@ async def start_print(job_id: str, authorized_by: str) -> dict[str, Any]:
     job log); the deterministic policy still has to pass. Use request_start for the tap-to-start path instead."""
     if not authorized_by or len(authorized_by.strip()) < 8:
         raise ValueError("authorized_by must quote the operator's permission")
-    return await _start(job_id, f"chat: {authorized_by.strip()}")
+    res = await _start(job_id, f"chat: {authorized_by.strip()}")
+    _chat_answer(
+        "START",
+        job_id,
+        "Start",
+        f"{res['name']} on {res['printer']}",
+        authorized_by,
+        None if res["started"] else "start refused: " + "; ".join(res["blockers"]),
+    )
+    return res
 
 
 @mcp.tool()
 async def skip_job(job_id: str, reason: str = "") -> dict[str, Any]:
     """Mark a staged or awaiting job as skipped. Never touches a running print."""
+    out = await _skip_job(job_id, reason)
+    _chat_answer(
+        "SKIP",
+        job_id,
+        "Skip",
+        f"{out['name']} on {out['printer']}",
+        reason or "skipped in chat",
+    )
+    return out
+
+
+async def _skip_job(job_id: str, reason: str = "") -> dict[str, Any]:
     job = JOBS.get(job_id)
     if job["state"] == "printing":
         raise ValueError(
@@ -1826,8 +1868,8 @@ def _undo_why(e: dict[str, Any]) -> str | None:
             return (
                 None if JOBS.get(arg)["state"] == "skipped" else "the job has moved on"
             )
-        if verb == "OUTCOME":
-            jid, choice = outcome.parse(arg)
+        if verb in ("OUTCOME", "LABEL"):
+            jid, choice = outcome.parse(arg) if verb == "OUTCOME" else (arg, "label")
             if choice in ("failed", "more"):
                 return ""
             job = JOBS.get(jid)
@@ -1856,8 +1898,8 @@ async def _undo(e: dict[str, Any], via: str) -> None:
             await advance_queue(job["printer"])
         else:
             await request_start(arg)
-    elif verb == "OUTCOME":
-        jid, _ = outcome.parse(arg)
+    elif verb in ("OUTCOME", "LABEL"):
+        jid = outcome.parse(arg)[0] if verb == "OUTCOME" else arg
         job = JOBS.note(
             jid,
             f"undo: label cleared ({via})",
@@ -2381,6 +2423,14 @@ def label_print(
     nothing on the printer; it feeds printer_stats and the "failed before" warning on submit_job, and a later label
     replaces an earlier one."""
     job = label_job(job_id, result, reason, labelled_by)
+    choice = (
+        "Good"
+        if result == "good"
+        else "Failed" + (f": {reason.replace('_', ' ')}" if reason else "")
+    )
+    _chat_answer(
+        "LABEL", job_id, choice, f"{job['name']} on {job['printer']}", labelled_by
+    )
     return {k: job[k] for k in ("id", "name", "state", "outcome", "outcome_reason")}
 
 
@@ -2862,7 +2912,7 @@ async def queue_page(request: Request) -> Response:
             await request_start(jid)
             message = f"{job['name']}: offered on the phone and in the inbox."
         elif action == "skip":
-            await skip_job(jid, "skipped from the queue on /status")
+            await _skip_job(jid, "skipped from the queue on /status")
             inbox.remember(
                 JOBS,
                 {

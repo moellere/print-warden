@@ -433,7 +433,8 @@ Below the prompts, **Recent** lists the last day's answers: the button, the prom
 the web inbox) and when. A mistaken **Skip** (the job goes back to the queue), **outcome label** (cleared and asked
 again) or **Bed cleared** (the bed is occupied again, and an offer it led to is withdrawn) has an **Undo** while
 nothing has moved on since: the job is still skipped, the label is unchanged, no print has started. Start, Cancel
-and Resume acted on the printer and are listed without one.
+and Resume acted on the printer and are listed without one. Answers given in chat (bed clear, a label, a skip, a
+start with your quoted consent) are listed too, as "chat" with your words, and undone the same way.
 
 **Remote access (optional).** To let other people use the warden from a hosted Claude app, publish `/mcp` on a public
 HTTPS hostname and set `server.oauth`. Remote requests then need a sign-in with your identity provider, and each

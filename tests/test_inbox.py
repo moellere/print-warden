@@ -475,3 +475,31 @@ def test_history_labels_with_undo_and_reprints(
         and len(uploaded) == 1
     )
     assert ready == []  # a reprint never starts by itself
+
+
+def test_chat_answers_are_in_recent_with_undo(op, clean_queues, ready):
+    import asyncio
+
+    j = server.JOBS.transition(
+        server.JOBS.transition(_staged()["id"], "printing")["id"], "done"
+    )
+    server.label_print(
+        j["id"], "failed", "operator in chat: 'that one failed, adhesion'", "adhesion"
+    )
+    server.BED.set_state("testp", "occupied", "test")
+    asyncio.run(server.mark_bed_clear("testp", "operator in chat: 'bed is clear'"))
+    s = server.JOBS.transition(
+        _staged()["id"], "awaiting_approval", approval_requested_at=time.time()
+    )
+    asyncio.run(server.start_print(s["id"], "operator in chat: 'yes, start it'"))
+    csrf = _sign_in(op)
+    page = op.get("/inbox").text
+    assert page.count("chat, just now") >= 3 and "that one failed, adhesion" in page
+    assert "can&#x27;t be undone" in page  # the chat Start
+    uid = _undo_id(page, "Failed: adhesion")
+    assert op.post("/inbox", data={"csrf": csrf, "undo": uid}).status_code == 200
+    assert server.JOBS.get(j["id"])["outcome"] is None
+    uid = _undo_id(op.get("/inbox").text, "Bed cleared")
+    assert (
+        uid is None
+    )  # a print has started since, so Bed cleared can no longer be undone

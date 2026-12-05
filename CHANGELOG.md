@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Answers given in chat (`mark_bed_clear`, `label_print`, `skip_job`, `start_print`) are listed under Recent in the
+  inbox as "chat" with the quoted words, with Undo where a tap's answer would have one.
 - A **History** page (`/history`, the History tab): the last 30 days of prints, filtered by printer and outcome, with
   a summary, failure causes, previews and timelapses. Signed in, label an unlabelled print (with Undo) or Reprint
   one; a reprint is queued and starts only on a tap.

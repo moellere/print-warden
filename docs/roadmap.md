@@ -566,3 +566,13 @@ Done when: queued jobs are reordered and skipped without opening chat.
 
 Done when: last week's failed print is found, its cause read and it is requeued from the browser.
 
+## Phase 47 — Chat answers in Recent ✅ (build)
+
+- ✅ `mark_bed_clear`, `label_print`, `skip_job` and `start_print` record their answer like a tap: `via` "chat", with
+  the quoted words (or the reason) beside the job, and a refused start's reason.
+- ✅ Undo follows the same rules as for taps: a chat label is cleared and asked again while unchanged (verb `LABEL`),
+  a chat Bed cleared while no print has started, a chat skip while the job is still skipped; a chat start has none.
+- The queue page's Skip uses the internal `_skip_job`, so it is recorded once, as "the queue on /status".
+
+Done when: a label given in chat is undone from the inbox.
+
