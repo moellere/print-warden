@@ -1,6 +1,13 @@
 # Changelog
 
-## Unreleased
+## 0.16.0
+
+Since 0.15.1: the Health and History pages, queue controls on `/status`, chat answers in Recent, ntfy as a second
+push channel, and the pages from away.
+**Upgrade notes:** no config changes are needed; everything new is optional.
+- Queue controls and History's label and Reprint buttons need the browser sign-in (`PRINT_WARDEN_OPERATOR_PASSWORD`).
+- ntfy needs an `ntfy:` section; the pages from away need `server.oauth.pages: true` and a browser `client_id`
+  (`docs/operations.md`).
 
 - The pages from away: with `server.oauth.pages: true` (and a browser `client_id`), the public hostname serves the
   pages to operator-group accounts that sign in with the identity provider (authorization code + PKCE, 8-hour
