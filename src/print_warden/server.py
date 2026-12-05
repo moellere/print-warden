@@ -48,6 +48,7 @@ from . import (
     moonraker,
     mqtt_entities,
     nav,
+    ntfy,
     outcome,
     park,
     plan,
@@ -89,6 +90,15 @@ if HA:
     HA.on_clear = lambda tag: inbox.clear(JOBS, tag)
     if CFG.operator_password:
         HA.inbox_url = f"{CFG.public_url}/inbox"
+    if CFG.ntfy:
+        NTFY = ntfy.Ntfy(
+            CFG.ntfy,
+            ntfy.secret(JOBS),
+            CFG.public_url,
+            click=HA.inbox_url,
+        )
+        HA.push = NTFY.send
+        HA.push_only = CFG.ntfy.only
 SPOOLMAN = Spoolman(CFG.spoolman_url) if CFG.spoolman_url else None
 BED = BedStore(CFG.storage_dir / "bed.db")
 WATCHERS: dict[str, PrinterWatcher] = {
@@ -2887,6 +2897,34 @@ async def history_page(request: Request) -> Response:
     )
 
 
+async def ntfy_tap(request: Request) -> JSONResponse:
+    """A button on an ntfy notification: a signed, one-time token for one prompt's action. It is refused when the
+    signature or expiry is wrong, when it was used before, or when the prompt is no longer open; otherwise it is the
+    phone's tap (`via` "ntfy tap")."""
+    token = (await request.body()).decode(errors="replace").strip()
+    action = ntfy.check(ntfy.secret(JOBS), token) if token else None
+    if not action:
+        return JSONResponse(
+            {"ok": False, "error": "invalid or expired"}, status_code=403
+        )
+    used = "tap_used:" + token.rsplit(".", 1)[-1][:32]
+    if JOBS.kv_get(used):
+        return JSONResponse({"ok": False, "error": "already used"}, status_code=409)
+    allowed = {
+        a[0] for p in await _inbox_prompts(time.time()) for a in p.get("actions") or []
+    }
+    if action not in allowed:
+        return JSONResponse(
+            {"ok": False, "error": "that prompt was already answered or withdrawn"},
+            status_code=409,
+        )
+    JOBS.kv_set(used, str(time.time()))
+    refused = await _on_ha_action(action, {}, via="ntfy tap")
+    return JSONResponse(
+        {"ok": not refused, "error": refused}, status_code=409 if refused else 200
+    )
+
+
 async def queue_page(request: Request) -> Response:
     """`/queue`: a signed-in operator reorders, offers or skips a staged job from `/status`. Nothing here starts a
     print; a Skip is kept under Recent in the inbox, with Undo."""
@@ -4011,6 +4049,7 @@ class TokenAuth:
         "/ha/action",
         "/inbox",
         "/queue",
+        "/ntfy/tap",
         "/signin",
         "/signout",
     )
@@ -4108,6 +4147,7 @@ app = Starlette(
         Route("/history", history_page, methods=["GET", "POST"]),
         Route("/inbox", inbox_page, methods=["GET", "POST"]),
         Route("/queue", queue_page, methods=["POST"]),
+        Route("/ntfy/tap", ntfy_tap, methods=["POST"]),
         Route("/signin", signin_page, methods=["GET", "POST"]),
         Route("/signout", signout, methods=["POST"]),
         Route("/status/bed/{printer}", bed_clear_page, methods=["POST"]),

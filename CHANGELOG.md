@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- ntfy as a second push channel (`ntfy:` with `url`, `topic`, `token_env`, `only`): every prompt goes to the topic
+  with up to three buttons, each a signed one-time link that runs the same handler as a phone tap.
 - Answers given in chat (`mark_bed_clear`, `label_print`, `skip_job`, `start_print`) are listed under Recent in the
   inbox as "chat" with the quoted words, with Undo where a tap's answer would have one.
 - A **History** page (`/history`, the History tab): the last 30 days of prints, filtered by printer and outcome, with

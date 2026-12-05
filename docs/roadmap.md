@@ -576,3 +576,15 @@ Done when: last week's failed print is found, its cause read and it is requeued 
 
 Done when: a label given in chat is undone from the inbox.
 
+## Phase 43 — ntfy as a second push channel ✅ (build)
+
+- ✅ `ntfy: {url, topic, token_env, only}`: every prompt that goes through `notify_actionable` is also published to
+  the topic (JSON publish, `Authorization: Bearer` from `token_env`), or only there with `only: true`. A tap on the
+  message opens the inbox; the slicer preview or snapshot is attached.
+- ✅ Each button (up to three; typed replies stay in the inbox) is an ntfy `http` action posting a tap token to
+  `/ntfy/tap`. The token is the action and an expiry (a day), HMAC-signed with a random secret kept in the warden's
+  database, never the API token. The warden refuses a bad signature, an expired or reused token, and one whose
+  prompt is no longer open; otherwise it is the phone's tap (`via` "ntfy tap").
+
+Done when: a Start tapped in the ntfy app starts the print, and the same button does nothing a second time.
+

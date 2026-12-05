@@ -415,6 +415,13 @@ Access:
 | `/files/{snapshots,timelapse,jobs}/…` | open, so the phone can load notification images; databases and uploaded models are never served |
 | `/healthz` | open |
 
+**ntfy (optional).** With an `ntfy:` section, every prompt also goes to an ntfy topic, or only there with
+`only: true`. Its buttons work like the phone's: each carries a one-time token signed with a secret only the warden
+holds (never the API token, which MCP clients have), good once, for a day, and only while its prompt is open. The
+phone must reach the warden (`server.public_url`) to tap, as it must for Home Assistant. Up to three buttons fit; a
+prompt with more, or one that asks for typed text, says "More choices in the inbox". Use your own ntfy server, or
+a topic name nobody can guess on ntfy.sh, since job names travel in the message.
+
 **Signing in from a browser.** Set `PRINT_WARDEN_OPERATOR_PASSWORD` in `.env` and restart. Opening `/status`,
 `/stage`, `/spools` or `/inbox` without the token then asks for that password once per browser and keeps you signed
 in for 30 days (an HttpOnly cookie; changing the password signs every browser out; five wrong tries lock sign-in for

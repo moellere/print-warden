@@ -149,6 +149,17 @@ class Digest:
 
 
 @dataclass(frozen=True)
+class Ntfy:
+    """A second push channel: every prompt also goes to an ntfy topic, with its buttons as signed one-time links."""
+
+    url: str
+    topic: str
+    token: str | None = None
+    only: bool = False
+    """Send prompts to ntfy instead of the Home Assistant companion app (HA alerts and entities are unchanged)."""
+
+
+@dataclass(frozen=True)
 class Mqtt:
     host: str
     port: int = 1883
@@ -199,6 +210,7 @@ class Config:
     energy: Energy = Energy()
     presence: Presence | None = None
     digest: Digest | None = None
+    ntfy: Ntfy | None = None
 
 
 def _digest(raw: dict[str, Any] | None) -> Digest | None:
@@ -213,6 +225,19 @@ def _digest(raw: dict[str, Any] | None) -> Digest | None:
     ):
         raise ValueError(f"digest.at must be HH:MM, got {at!r}")
     return Digest(day=day_index(str(raw.get("day", "sunday"))), at=at)
+
+
+def _ntfy(raw: dict[str, Any] | None) -> Ntfy | None:
+    if not raw:
+        return None
+    if not (raw.get("url") and raw.get("topic")):
+        raise ValueError("ntfy needs url and topic")
+    return Ntfy(
+        url=str(raw["url"]).rstrip("/"),
+        topic=str(raw["topic"]),
+        token=os.environ.get(str(raw.get("token_env") or "NTFY_TOKEN")) or None,
+        only=bool(raw.get("only", False)),
+    )
 
 
 def _oauth(raw: dict[str, Any] | None) -> OAuthConfig | None:
@@ -354,6 +379,7 @@ SCHEMA: dict[str, Any] = {
         "plan_max_delay_hours": None,
     },
     "digest": {"day": None, "at": None},
+    "ntfy": {"url": None, "topic": None, "token_env": None, "only": None},
     "upkeep": {
         "reorder_below_g": None, "dry_after_days": ANY, "weigh_every_days": None, "todo_entity": None,
         "dry_boxes": [{"name": None, "entity": None, "max_pct": None}],
@@ -492,6 +518,7 @@ def load(path: str | Path) -> Config:
         else None,
         presence=_presence(raw.get("presence")),
         digest=_digest(raw.get("digest")),
+        ntfy=_ntfy(raw.get("ntfy")),
         energy=Energy(
             price_per_kwh=float(en["price_per_kwh"])
             if (en := raw.get("energy") or {}).get("price_per_kwh") is not None

@@ -19,8 +19,9 @@ the next major version. Before 1.0 (now), the CHANGELOG's upgrade notes say what
 
 - A print starts only on a tap that answers a request still inside the approval TTL, on `start_print` with
   the operator's quoted consent, or, where `auto_start` is set, when the bed check and every start check pass.
-  No tool, page or verb starts one any other way. A tap is a button on the phone's notification, or the same button
-  in `/inbox` pressed by a browser signed in with the operator password; the API token alone never answers a prompt.
+  No tool, page or verb starts one any other way. A tap is a button on the phone's notification, the same button
+  in `/inbox` pressed by a browser signed in with the operator password, or an ntfy button carrying a one-time token
+  signed with a secret only the warden holds; the API token alone never answers a prompt.
 - The deterministic start policy (`policy.can_start`) decides every start; no model takes part in a decision.
 - Cancelling or resuming a running print is a human's tap on a warden notification. The one automatic cancel is a
   pause left unanswered past `policy.paused_cancel_minutes`.
@@ -114,6 +115,7 @@ Names and argument names; `?` marks an optional argument. Result fields are only
 | `/history` | past prints with filters; label and reprint (POST, operator sign-in only) |
 | `/inbox` | the prompts still waiting, with their buttons (operator sign-in only) |
 | `/queue` | the status page's queue controls: reorder, offer, skip (POST, operator sign-in only) |
+| `/ntfy/tap` | a button on an ntfy notification (POST, a signed one-time tap token) |
 | `/signin`, `/signout` | the operator's sign-in, with `PRINT_WARDEN_OPERATOR_PASSWORD` |
 | `/status/bed/<printer>` | the status page's Bed cleared button (POST with the page's CSRF token) |
 | `/stage` | the staging page |
@@ -183,6 +185,7 @@ known key. The server also logs a warning at start.
 | `presence` |
 | `energy` |
 | `digest` |
+| `ntfy` |
 | `upkeep` |
 
 `printers.example.yaml` shows them in use.
