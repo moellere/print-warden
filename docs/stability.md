@@ -112,6 +112,7 @@ Names and argument names; `?` marks an optional argument. Result fields are only
 | `/status` | the status page |
 | `/health` | the health page (the facts of `/healthz`, for a person) |
 | `/inbox` | the prompts still waiting, with their buttons (operator sign-in only) |
+| `/queue` | the status page's queue controls: reorder, offer, skip (POST, operator sign-in only) |
 | `/signin`, `/signout` | the operator's sign-in, with `PRINT_WARDEN_OPERATOR_PASSWORD` |
 | `/status/bed/<printer>` | the status page's Bed cleared button (POST with the page's CSRF token) |
 | `/stage` | the staging page |

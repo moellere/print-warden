@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Queue controls on `/status` for a signed-in operator: Top, ↑, ↓, Offer now and Skip on each queued job. Skip is
+  kept under Recent in the inbox with Undo; none of them starts a print.
 - A **Health** page (`/health`, the Health tab): per printer, the connection and its freshness, Klipper's state, the
   last shutdown with cause and hint, printer-health findings, maintenance due, the last print and the week's
   outcomes; then Home Assistant, Spoolman, Obico, sign-in, free storage and the version. `/healthz` is unchanged.

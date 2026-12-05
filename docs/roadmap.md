@@ -542,3 +542,14 @@ Done when: every page reaches every other in one tap.
 
 Done when: the Health tab says why a printer is unavailable without reading JSON.
 
+## Phase 50 — Manage the queue from the browser ✅ (build)
+
+- ✅ For a browser signed in as the operator (the token alone is not enough), each queued job on `/status` has
+  Top / ↑ / ↓ (the same reordering as `move_job`), Offer now (`request_start`: the Start offer goes to the phone
+  and the inbox) and Skip (`skip_job`, recorded under Recent with Undo). They post to `/queue` with the page's CSRF
+  token; a job that is no longer queued is refused with the reason.
+- ✅ A job with slice blockers is marked "blocked" in the queue.
+- Moving a job to another printer is left out: it needs a slice for that printer, so it is a new submission.
+
+Done when: queued jobs are reordered and skipped without opening chat.
+

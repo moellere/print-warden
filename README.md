@@ -451,6 +451,11 @@ sign-in is on), **Add a print** (`/stage`), **Spools**, **Health** (`/health`) a
 set, **Spoolman ↗**, which opens Spoolman's own UI. A page opened with `?token=` keeps the token on the tabs that
 take it.
 
+Signed in (not with the token alone), each queued job on `/status` has **Top**, **↑**, **↓**, **Offer now** and
+**Skip**. Reordering changes which job the queue offers next; Offer now sends that job's Start offer to the phone and
+the inbox; Skip is listed under Recent in the inbox, with Undo. None of them starts a print. Moving a job to another
+printer means slicing it again for that printer, so it stays a new submission.
+
 **Health** shows, per printer, the Moonraker connection and how fresh its last update is, Klipper's state, the last
 shutdown with its cause and hint, printer-health findings, maintenance due, the last print and the week's outcomes;
 then the warden's own connections (Home Assistant, Spoolman, Obico, sign-in), free storage and the version. It links

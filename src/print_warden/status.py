@@ -30,6 +30,7 @@ img{width:100%;border-radius:6px;margin-top:8px}table{width:100%;border-collapse
 td{padding:3px 0;border-top:1px solid var(--line);vertical-align:top}td.r{text-align:right;white-space:nowrap}
 .bar{height:6px;background:var(--line);border-radius:3px;overflow:hidden;margin:6px 0}
 .bar i{display:block;height:100%;background:var(--ok)}
+form.act.q button{padding:3px 8px;font-size:13px;background:var(--line);color:var(--ink)}
 form.act{margin:6px 0}form.act button{font:inherit;padding:6px 12px;border:0;border-radius:6px;background:var(--ok);color:#fff;cursor:pointer}
 """
 
@@ -70,6 +71,26 @@ def _bed_button(name: str, csrf: str, token: str | None) -> str:
     )
 
 
+def _queue_buttons(j: dict[str, Any], i: int, n: int, csrf: str) -> str:
+    """The queue controls on one job: posted to `/queue` with the page's CSRF token; never a start."""
+    jid = _e(j.get("id"))
+    acts = []
+    if i > 0:
+        acts += [("top", "Top"), ("up", "↑")]
+    if i < n - 1:
+        acts.append(("down", "↓"))
+    acts += [("offer", "Offer now"), ("skip", "Skip")]
+    return (
+        '<form class="act q" method="post" action="/queue" style="margin:4px 0 0">'
+        f'<input type="hidden" name="csrf" value="{_e(csrf)}"><input type="hidden" name="job_id" value="{jid}">'
+        + "".join(
+            f'<button name="action" value="{a}">{_e(label)}</button> '
+            for a, label in acts
+        )
+        + "</form>"
+    )
+
+
 def render(
     data: dict[str, Any],
     now: datetime | None = None,
@@ -78,9 +99,11 @@ def render(
     message: str | None = None,
     error: str | None = None,
     inbox_count: int | None = None,
+    operator: bool = False,
 ) -> str:
     """With `csrf`, an occupied bed on an idle printer gets the Bed cleared button. With `inbox_count` (a signed-in
-    operator), the heading links to the inbox."""
+    operator), the Inbox tab shows the count. With `operator` (signed in, not just the token), each queued job gets
+    ↑ / ↓ / Top, Offer now and Skip."""
     now = now or datetime.now().astimezone()
     cards = []
     note = (f'<p class="ok">{_e(message)}</p>' if message else "") + (
@@ -124,9 +147,15 @@ def render(
             rows.append(
                 "<table>"
                 + "".join(
-                    f'<tr><td>{_e(j["name"])} <span class="mute">{_e(j.get("material"))}</span></td>'
-                    f'<td class="r">{_dur(j.get("est_seconds"))}</td></tr>'
-                    for j in queue
+                    f'<tr><td>{_e(j["name"])} <span class="mute">{_e(j.get("material"))}</span>'
+                    + (' <span class="warn">blocked</span>' if j.get("blocked") else "")
+                    + (
+                        _queue_buttons(j, i, len(queue), csrf)
+                        if operator and csrf
+                        else ""
+                    )
+                    + f'</td><td class="r">{_dur(j.get("est_seconds"))}</td></tr>'
+                    for i, j in enumerate(queue)
                 )
                 + "</table>"
             )

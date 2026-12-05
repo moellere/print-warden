@@ -382,3 +382,48 @@ def test_a_start_cannot_be_undone(op, clean_queues, ready):
     _sign_in(op)
     page = op.get("/inbox").text
     assert "can&#x27;t be undone" in page and 'name="undo"' not in page
+
+
+def test_the_queue_is_managed_from_status_by_the_operator_only(op, clean_queues):
+    from tests.test_server import _queued
+
+    a, b, c = (_queued(name=n) for n in ("qa", "qb", "qc"))
+    token_page = op.get("/status?token=test-token").text
+    assert 'action="/queue"' not in token_page  # the token alone gets no queue buttons
+    csrf = server.stage.csrf_token(server.CFG.api_token)
+    assert (
+        op.post(
+            "/queue", data={"csrf": csrf, "action": "top", "job_id": c["id"]}
+        ).status_code
+        == 403
+    )
+    _sign_in(op)
+    page = op.get("/status").text
+    assert page.count('action="/queue"') == 3 and ">Offer now</button>" in page
+
+    def order():
+        return [j["name"] for j in server.JOBS.queue("testp")]
+
+    assert order() == ["qa", "qb", "qc"]
+    r = op.post("/queue", data={"csrf": csrf, "action": "top", "job_id": c["id"]})
+    assert (
+        r.status_code == 200
+        and "moved to position 1" in r.text
+        and order() == ["qc", "qa", "qb"]
+    )
+    op.post("/queue", data={"csrf": csrf, "action": "down", "job_id": c["id"]})
+    assert order() == ["qa", "qc", "qb"]
+    op.post("/queue", data={"csrf": csrf, "action": "up", "job_id": b["id"]})
+    assert order() == ["qa", "qb", "qc"]
+    r = op.post("/queue", data={"csrf": csrf, "action": "skip", "job_id": b["id"]})
+    assert "Undo is under Recent" in r.text and order() == ["qa", "qc"]
+    uid = _undo_id(op.get("/inbox").text, "Skip")
+    assert op.post("/inbox", data={"csrf": csrf, "undo": uid}).status_code == 200
+    assert "qb" in order() or server.JOBS.get(b["id"])["state"] == "awaiting_approval"
+    r = op.post("/queue", data={"csrf": csrf, "action": "offer", "job_id": a["id"]})
+    assert (
+        r.status_code == 200
+        and server.JOBS.get(a["id"])["state"] == "awaiting_approval"
+    )
+    stale = op.post("/queue", data={"csrf": csrf, "action": "up", "job_id": a["id"]})
+    assert stale.status_code == 409 and "no longer queued" in stale.text

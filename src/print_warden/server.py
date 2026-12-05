@@ -2698,6 +2698,8 @@ async def status_data() -> dict[str, Any]:
         p["material"] = JOBS.kv_get(f"loaded_material:{n}")
         p["queue_jobs"] = [
             {
+                "id": j["id"],
+                "blocked": bool(j.get("slice_blockers")),
                 "name": j["name"],
                 "material": j["material"],
                 "est_seconds": _corrected_est(j),
@@ -2750,7 +2752,67 @@ async def status_page(request: Request) -> HTMLResponse:
             csrf=stage.csrf_token(CFG.api_token),
             token=request.query_params.get("token"),
             inbox_count=await _inbox_count(request),
+            operator=_operator(request),
         )
+    )
+
+
+async def queue_page(request: Request) -> Response:
+    """`/queue`: a signed-in operator reorders, offers or skips a staged job from `/status`. Nothing here starts a
+    print; a Skip is kept under Recent in the inbox, with Undo."""
+    if not _operator(request):
+        return HTMLResponse("sign in first", status_code=403)
+    form, refused = await _stage_form(request)
+    action, jid = str(form.get("action") or ""), str(form.get("job_id") or "")
+    message = error = None
+    code = 200
+    try:
+        if refused:
+            raise PermissionError(refused)
+        job = JOBS.get(jid)
+        if job["state"] != "staged":
+            raise ValueError(f"{job['name']} is {job['state']}, no longer queued")
+        order = [j["id"] for j in JOBS.queue(job["printer"])]
+        i = order.index(jid)
+        if action in ("up", "down", "top"):
+            to = {"up": i - 1, "down": i + 1, "top": 0}[action]
+            move_job(jid, max(0, to))
+            message = f"{job['name']}: moved to position {max(0, to) + 1} on {job['printer']}."
+        elif action == "offer":
+            await request_start(jid)
+            message = f"{job['name']}: offered on the phone and in the inbox."
+        elif action == "skip":
+            await skip_job(jid, "skipped from the queue on /status")
+            inbox.remember(
+                JOBS,
+                {
+                    "at": time.time(),
+                    "action": f"PRINT_WARDEN_SKIP_{jid}",
+                    "verb": "SKIP",
+                    "arg": jid,
+                    "via": "the queue on /status",
+                    "choice": "Skip",
+                    "title": f"{job['name']} on {job['printer']}",
+                    "refused": None,
+                },
+            )
+            message = f"{job['name']}: skipped (Undo is under Recent in the inbox)."
+        else:
+            raise ValueError(f"unknown action {action!r}")
+    except PermissionError as e:
+        error, code = str(e), 403
+    except (KeyError, ValueError) as e:
+        error, code = str(e).strip("'"), 409
+    return HTMLResponse(
+        status.render(
+            await status_data(),
+            csrf=stage.csrf_token(CFG.api_token),
+            message=message,
+            error=error,
+            inbox_count=await _inbox_count(request),
+            operator=True,
+        ),
+        status_code=code,
     )
 
 
@@ -3813,7 +3875,15 @@ class TokenAuth:
     person uses also take the operator's sign-in cookie, and send a browser without either to `/signin`. `/inbox`
     and sign-in check the operator themselves: the token alone never answers a prompt."""
 
-    OPEN = ("/healthz", "/obico/webhook", "/ha/action", "/inbox", "/signin", "/signout")
+    OPEN = (
+        "/healthz",
+        "/obico/webhook",
+        "/ha/action",
+        "/inbox",
+        "/queue",
+        "/signin",
+        "/signout",
+    )
     PAGES = ("/status", "/stage", "/spools", "/health")
 
     def __init__(self, app: ASGIApp, token: str | None, password: str | None = None):
@@ -3906,6 +3976,7 @@ app = Starlette(
         Route("/status", status_page),
         Route("/health", health_page),
         Route("/inbox", inbox_page, methods=["GET", "POST"]),
+        Route("/queue", queue_page, methods=["POST"]),
         Route("/signin", signin_page, methods=["GET", "POST"]),
         Route("/signout", signout, methods=["POST"]),
         Route("/status/bed/{printer}", bed_clear_page, methods=["POST"]),
