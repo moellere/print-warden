@@ -116,6 +116,7 @@ Names and argument names; `?` marks an optional argument. Result fields are only
 | `/inbox` | the prompts still waiting, with their buttons (operator sign-in only) |
 | `/queue` | the status page's queue controls: reorder, offer, skip (POST, operator sign-in only) |
 | `/ntfy/tap` | a button on an ntfy notification (POST, a signed one-time tap token) |
+| `/oauth/callback` | the browser sign-in's return from the identity provider (public hostname, `pages: true`) |
 | `/signin`, `/signout` | the operator's sign-in, with `PRINT_WARDEN_OPERATOR_PASSWORD` |
 | `/status/bed/<printer>` | the status page's Bed cleared button (POST with the page's CSRF token) |
 | `/stage` | the staging page |
@@ -130,7 +131,10 @@ The pages' HTML is internal; their URLs and the token rule are stable. `/status`
 token or the operator's sign-in cookie; `/inbox` takes only the sign-in.
 
 With `server.oauth` set, a remote request (one for the public hostname, or one a reverse proxy forwarded) reaches
-only `/mcp` and the metadata route, and only with a bearer token from the configured issuer. The token's groups pick
+only `/mcp` and the metadata route, and only with a bearer token from the configured issuer. With `pages: true` it
+also reaches the pages a person uses, their forms and `/files`, for a browser session an operator-group account
+got by signing in with the provider at `/oauth/callback`, then the operator password as on the LAN; and `/ntfy/tap`,
+which carries its own signed one-time token. The token's groups pick
 the role: operator groups get every tool; queue groups get the read tools and the tools that queue a job
 (`remote.QUEUE_TOOLS`). The rule and the two roles are stable; a tool may be added to the queue role in a minor
 release, and one is removed only under the deprecation policy.

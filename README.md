@@ -443,6 +443,10 @@ nothing has moved on since: the job is still skipped, the label is unchanged, no
 and Resume acted on the printer and are listed without one. Answers given in chat (bed clear, a label, a skip, a
 start with your quoted consent) are listed too, as "chat" with your words, and undone the same way.
 
+**The pages from away (optional).** With `server.oauth.pages: true` the public hostname also serves the pages, for
+operators who sign in with your identity provider and then the operator password; `?location=` on `/status` shows
+one place's printers. See `docs/operations.md`.
+
 **Remote access (optional).** To let other people use the warden from a hosted Claude app, publish `/mcp` on a public
 HTTPS hostname and set `server.oauth`. Remote requests then need a sign-in with your identity provider, and each
 account's group decides whether it is an operator (every tool) or can only look and queue prints. Requests from the

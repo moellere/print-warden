@@ -17,6 +17,7 @@ import uuid
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 import httpx
 import uvicorn
@@ -73,7 +74,7 @@ from .events import Event, EventStore
 from .ha import HAClient, obico_event_to_alert
 from .ha_events import watch_notification_actions
 from .jobs import JobStore
-from .remote import RemoteGate, install_tool_gate
+from .remote import BrowserLogin, RemoteGate, TokenChecker, install_tool_gate
 from .spoolman import Spoolman
 from .watcher import PrinterWatcher
 
@@ -2806,10 +2807,22 @@ async def _inbox_count(request: Request) -> int | None:
     return len(await _inbox_prompts(time.time())) if _operator(request) else None
 
 
+def _by_location(data: dict[str, Any], request: Request) -> dict[str, Any]:
+    """`?location=` keeps only that location's printers; the list of locations goes along for the chips."""
+    places = sorted({w.p.location for w in WATCHERS.values() if w.p.location})
+    loc = request.query_params.get("location")
+    if loc in places:
+        data["printers"] = {
+            n: p for n, p in data["printers"].items() if WATCHERS[n].p.location == loc
+        }
+    data["locations"], data["location"] = places, loc if loc in places else None
+    return data
+
+
 async def status_page(request: Request) -> HTMLResponse:
     return HTMLResponse(
         status.render(
-            await status_data(),
+            _by_location(await status_data(), request),
             csrf=stage.csrf_token(CFG.api_token),
             token=request.query_params.get("token"),
             inbox_count=await _inbox_count(request),
@@ -4170,7 +4183,17 @@ app = Starlette(
 install_tool_gate(mcp)
 asgi: ASGIApp = TokenAuth(app, CFG.api_token, CFG.operator_password)
 if CFG.oauth:
-    asgi = RemoteGate(asgi, app, CFG.oauth)
+    _checker = TokenChecker(CFG.oauth)
+    _login = None
+    if CFG.oauth.pages:
+        _parts = urlsplit(CFG.oauth.resource)
+        _login = BrowserLogin(
+            CFG.oauth,
+            _checker,
+            ntfy.secret(JOBS, "remote_secret"),
+            f"{_parts.scheme}://{_parts.netloc}",
+        )
+    asgi = RemoteGate(asgi, app, CFG.oauth, _checker, _login)
 
 
 def main() -> None:

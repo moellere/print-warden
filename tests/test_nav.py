@@ -118,3 +118,17 @@ def test_history_filters_and_summarises():
         and "vase" not in only_a
         and 'value="reprint"' not in only_a
     )
+
+
+def test_status_filters_by_location():
+    data = {
+        "printers": {"a": {}, "b": {}},
+        "version": "x",
+        "locations": ["garage", "cabin"],
+        "location": "cabin",
+    }
+    page = status.render(data, token="t")
+    assert '<a href="/status?location=cabin&token=t" class="on">cabin</a>' in page
+    assert '<a href="/status?token=t">all places</a>' in page
+    single = status.render({"printers": {}, "version": "x", "locations": ["garage"]})
+    assert "all places" not in single

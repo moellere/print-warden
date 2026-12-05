@@ -37,12 +37,13 @@ class Store(Protocol):
     def kv_set(self, k: str, v: str) -> None: ...
 
 
-def secret(store: Store) -> bytes:
-    """The tap-signing key: made once, kept in the warden's database."""
-    raw = store.kv_get("tap_secret")
+def secret(store: Store, name: str = "tap_secret") -> bytes:
+    """A signing key made once and kept in the warden's database (never the API token): `tap_secret` for tap
+    tokens, `remote_secret` for browser sessions on the public hostname."""
+    raw = store.kv_get(name)
     if not raw:
         raw = secrets.token_hex(32)
-        store.kv_set("tap_secret", raw)
+        store.kv_set(name, raw)
     return bytes.fromhex(raw)
 
 

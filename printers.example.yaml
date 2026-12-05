@@ -167,3 +167,5 @@ server:
   #   audience: the-oauth-client-id                                # the token's `aud`
   #   operator_groups: [print-operators]                           # every tool
   #   queue_groups: [print-family]                                 # look and queue, never start
+  #   pages: true                     # also serve the pages there, to operators signed in with the provider
+  #   client_id: the-browser-client-id  # the browser's OAuth client (redirect URI https://<host>/oauth/callback)

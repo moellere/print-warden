@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- The pages from away: with `server.oauth.pages: true` (and a browser `client_id`), the public hostname serves the
+  pages to operator-group accounts that sign in with the identity provider (authorization code + PKCE, 8-hour
+  session), then the operator password. `/ntfy/tap` works there too. `/status?location=` shows one place.
 - ntfy as a second push channel (`ntfy:` with `url`, `topic`, `token_env`, `only`): every prompt goes to the topic
   with up to three buttons, each a signed one-time link that runs the same handler as a phone tap.
 - Answers given in chat (`mark_bed_clear`, `label_print`, `skip_job`, `start_print`) are listed under Recent in the

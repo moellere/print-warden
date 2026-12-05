@@ -588,3 +588,20 @@ Done when: a label given in chat is undone from the inbox.
 
 Done when: a Start tapped in the ntfy app starts the print, and the same button does nothing a second time.
 
+## Phase 44 — The other location ✅ (build)
+
+- ✅ `server.oauth.pages` (with `client_id`, optional `client_secret_env`, `authorize_url`, `token_url`): the public
+  hostname serves `/status`, `/history`, `/health`, `/inbox`, `/stage`, `/spools`, `/queue`, sign-in and `/files` to a
+  browser session. `BrowserLogin` sends the browser to the provider (authorization code, PKCE S256, a state bound to
+  a 10-minute signed cookie), exchanges the code at `/oauth/callback`, checks the access token with the same
+  `TokenChecker` as `/mcp`, and gives an operator-group account an 8-hour session cookie signed with a key kept in
+  the warden's database. A queue-group account is refused. The pages then ask for the operator password as on the
+  LAN.
+- ✅ `/ntfy/tap` is served on the public hostname, so ntfy buttons work away from home (each token is signed and
+  single-use).
+- ✅ `/status?location=…` shows one place's printers, with chips when there is more than one location; History
+  already filters by printer.
+- A "prints away" section in the weekly digest is left for when both places print regularly.
+
+Done when: wyolax1's bed is cleared and its next print offered from another network.
+

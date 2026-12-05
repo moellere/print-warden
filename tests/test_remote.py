@@ -215,3 +215,91 @@ def test_oauth_config_is_parsed_and_validated():
         config._oauth({"issuer": ISSUER, "resource": RESOURCE, "queue_groups": ["x"]})
     with pytest.raises(ValueError, match="nobody could sign in"):
         config._oauth({"issuer": ISSUER, "resource": RESOURCE, "audience": "c"})
+
+
+PAGES_CFG = OAuthConfig(
+    issuer=ISSUER,
+    resource=RESOURCE,
+    audience="warden-client",
+    operator_groups=("print-operators",),
+    queue_groups=("print-family",),
+    pages=True,
+    client_id="warden-pages",
+    authorize_url="https://id.example.com/authorize",
+    token_url="https://id.example.com/token",
+)
+
+
+def _pages_client(groups):
+    import httpx
+
+    exchanged = []
+
+    def idp(req):
+        exchanged.append(dict(httpx.QueryParams(req.content.decode())))
+        return httpx.Response(
+            200, json={"access_token": token(groups=groups), "token_type": "Bearer"}
+        )
+
+    checker = remote.TokenChecker(PAGES_CFG, key_for=lambda _t: KEY.public_key())
+    login = remote.BrowserLogin(
+        PAGES_CFG, checker, b"s" * 32, "https://prints.example.com",
+        client=httpx.AsyncClient(transport=httpx.MockTransport(idp)),
+    )  # fmt: skip
+    gate = remote.RemoteGate(local_app, local_app, PAGES_CFG, checker, login)
+    return TestClient(
+        gate, base_url="https://prints.example.com", follow_redirects=False
+    ), exchanged
+
+
+def test_pages_on_the_public_hostname_need_an_operator_sign_in():
+    from urllib.parse import parse_qs, urlsplit
+
+    c, exchanged = _pages_client(("print-operators",))
+    r = c.get("/inbox?x=1")
+    assert r.status_code == 303 and r.headers["location"].startswith(
+        "https://id.example.com/authorize?"
+    )
+    q = {k: v[0] for k, v in parse_qs(urlsplit(r.headers["location"]).query).items()}
+    assert q["client_id"] == "warden-pages" and q["code_challenge_method"] == "S256"
+    assert q["redirect_uri"] == "https://prints.example.com/oauth/callback"
+    assert c.get("/oauth/callback?state=wrong&code=abc").status_code == 400
+    r = c.get(f"/oauth/callback?state={q['state']}&code=abc")
+    assert r.status_code == 303 and r.headers["location"] == "/inbox?x=1"
+    assert (
+        exchanged[0]["code_verifier"]
+        and exchanged[0]["grant_type"] == "authorization_code"
+    )
+    assert (
+        c.get("/inbox").text == "local"
+    )  # on to the warden, which still asks for the operator password
+    assert c.get("/files/snapshots/a.jpg").text == "local"
+    assert c.get("/nope").status_code == 404
+    assert c.post("/mcp", json={}).status_code == 401  # MCP keeps its bearer rule
+
+
+def test_only_operators_get_the_pages_and_taps_pass():
+    from urllib.parse import parse_qs, urlsplit
+
+    c, _ = _pages_client(("print-family",))
+    loc = c.get("/status").headers["location"]
+    state = parse_qs(urlsplit(loc).query)["state"][0]
+    assert c.get(f"/oauth/callback?state={state}&code=abc").status_code == 403
+    assert c.get("/status").status_code == 303  # still no session
+    assert (
+        c.post("/ntfy/tap", content="t").text == "local"
+    )  # its own signed token decides
+    assert c.post("/queue").status_code == 401
+
+
+def test_pages_need_a_client_id():
+    with pytest.raises(ValueError, match="client_id"):
+        config._oauth(
+            {
+                "issuer": ISSUER,
+                "resource": RESOURCE,
+                "audience": "a",
+                "operator_groups": ["o"],
+                "pages": True,
+            }
+        )

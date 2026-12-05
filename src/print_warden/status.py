@@ -109,6 +109,24 @@ def render(
     note = (f'<p class="ok">{_e(message)}</p>' if message else "") + (
         f'<p class="bad">{_e(error)}</p>' if error else ""
     )
+    places = data.get("locations") or []
+    if len(places) > 1:
+        here = data.get("location")
+        tq = f"&token={quote(token)}" if token else ""
+        note = (
+            '<nav class="tabs">'
+            + f'<a href="/status{"?token=" + quote(token) if token else ""}"'
+            + (' class="on"' if not here else "")
+            + ">all places</a>"
+            + "".join(
+                f'<a href="/status?location={quote(pl)}{tq}"'
+                + (' class="on"' if pl == here else "")
+                + f">{_e(pl)}</a>"
+                for pl in places
+            )
+            + "</nav>"
+            + note
+        )
     for name, p in sorted(data["printers"].items()):
         state = (
             (p.get("state") or p.get("klippy") or "unknown")

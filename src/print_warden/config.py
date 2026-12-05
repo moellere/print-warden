@@ -25,6 +25,12 @@ class OAuthConfig:
     groups_claim: str = "groups"
     operator_groups: tuple[str, ...] = ()
     queue_groups: tuple[str, ...] = ()
+    pages: bool = False
+    """Also serve the pages a person uses on the public hostname, behind a browser sign-in with the provider."""
+    client_id: str | None = None
+    client_secret: str | None = None
+    authorize_url: str | None = None
+    token_url: str | None = None
 
 
 @dataclass(frozen=True)
@@ -250,6 +256,14 @@ def _oauth(raw: dict[str, Any] | None) -> OAuthConfig | None:
         raise ValueError(
             "server.oauth needs operator_groups or queue_groups, or nobody could sign in"
         )
+    if raw.get("pages") and not raw.get("client_id"):
+        raise ValueError(
+            "server.oauth.pages needs client_id, the browser sign-in's OAuth client"
+        )
+    if raw.get("pages") and not raw.get("operator_groups"):
+        raise ValueError(
+            "server.oauth.pages needs operator_groups: only operators get the pages"
+        )
     return OAuthConfig(
         issuer=str(raw["issuer"]),
         resource=str(raw["resource"]).rstrip("/"),
@@ -259,6 +273,14 @@ def _oauth(raw: dict[str, Any] | None) -> OAuthConfig | None:
         groups_claim=str(raw.get("groups_claim") or "groups"),
         operator_groups=tuple(raw.get("operator_groups") or ()),
         queue_groups=tuple(raw.get("queue_groups") or ()),
+        pages=bool(raw.get("pages", False)),
+        client_id=raw.get("client_id"),
+        client_secret=os.environ.get(
+            str(raw.get("client_secret_env") or "PRINT_WARDEN_OAUTH_CLIENT_SECRET")
+        )
+        or None,
+        authorize_url=raw.get("authorize_url"),
+        token_url=raw.get("token_url"),
     )
 
 
@@ -363,6 +385,7 @@ SCHEMA: dict[str, Any] = {
         "oauth": {
             "issuer": None, "resource": None, "audience": None, "jwks_url": None, "scopes": None,
             "groups_claim": None, "operator_groups": None, "queue_groups": None,
+            "pages": None, "client_id": None, "client_secret_env": None, "authorize_url": None, "token_url": None,
         },
     },
     "slicer": {f.name: None for f in fields(SlicerConfig)},
