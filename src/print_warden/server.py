@@ -44,6 +44,7 @@ from . import (
     intake,
     moonraker,
     mqtt_entities,
+    nav,
     outcome,
     park,
     plan,
@@ -77,6 +78,7 @@ CFG = config.load(os.environ.get("PRINT_WARDEN_CONFIG", "printers.yaml"))
 STORE = EventStore(CFG.storage_dir / "events.db")
 HA = HAClient(CFG.ha) if CFG.ha else None
 JOBS = JobStore(CFG.storage_dir / "jobs.db")
+nav.configure(bool(CFG.operator_password), CFG.spoolman_url)
 if HA:
     HA.on_prompt = lambda tag, title, message, actions, image: inbox.record(
         JOBS, tag, title, message, actions, image

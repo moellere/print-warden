@@ -95,6 +95,7 @@ def op(monkeypatch):
         server, "CFG", dataclasses.replace(server.CFG, operator_password=PASSWORD)
     )
     monkeypatch.setattr(server.asgi, "password", PASSWORD)
+    monkeypatch.setitem(server.nav._SETTINGS, "inbox", True)
     for k in server.JOBS.kv_prefix(inbox.KEY):
         server.JOBS.kv_delete(k)
     server.SIGNIN_LIMIT.reset()
@@ -140,7 +141,7 @@ def test_a_start_from_the_inbox_is_a_tap(op, clean_queues, ready):
     csrf = _sign_in(op)
     page = op.get("/inbox").text
     assert f'value="{start}">Start</button>' in page
-    assert "inbox (1)" in op.get("/status").text
+    assert ">Inbox (1)</a>" in op.get("/status").text
     r = op.post("/inbox", data={"csrf": csrf, "action": start})
     assert r.status_code == 200 and "Done." in r.text
     job = server.JOBS.get(j["id"])

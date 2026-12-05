@@ -446,6 +446,11 @@ dry. It refreshes every 30 s. Its one button is **Bed cleared**, on a printer wh
 not printing. It does what the phone's tap does: the bed is marked clear (a labelled check where a bed camera is
 set up) and the next queued job is offered. Starts and cancels stay on the phone.
 
+Every page a person uses carries the same tabs: **Status**, **Inbox** (with the count of waiting prompts, when
+sign-in is on), **Add a print** (`/stage`), **Spools**, **Health (JSON)** (`/healthz`) and, with `spoolman.url`
+set, **Spoolman ↗**, which opens Spoolman's own UI. A page opened with `?token=` keeps the token on the tabs that
+take it.
+
 Each printer card says what the printer is doing, in words: *heating: bed 62/80 °C*, *start sequence: homing,
 probing or a bed mesh*, *printing layer 12 of 84*, *complete; cooling*. Klipper reports "printing" from the moment the
 file starts, so a print at 0 % for minutes is usually still heating or probing. Where there is no Bed cleared button,

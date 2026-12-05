@@ -77,4 +77,4 @@ def render(
 <label>Spool code<input name="spool" placeholder="S12" required></label>
 <button class="alt" type="submit">Retire</button></form></section>
 </div>"""
-    return _page("Spools", body)
+    return _page("Spools", body, token, current="spools")
