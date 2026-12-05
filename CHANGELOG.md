@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.15.1
+
+Since 0.15.0: tabs between the pages. **Upgrade notes:** no config changes are needed.
 
 - Tabs on every page: Status, Inbox (with its count), Add a print, Spools, Health (JSON), and Spoolman's own UI
   when `spoolman.url` is set. A page opened with `?token=` keeps it on the tabs that take the token.
