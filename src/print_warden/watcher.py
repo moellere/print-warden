@@ -40,8 +40,9 @@ from .spoolman import Spoolman
 
 log = logging.getLogger(__name__)
 FINAL_KINDS = ("print_complete", "print_cancelled", "print_error")
+COOL_SCALE = 1.0
+"""Scales the cooling grace; the demo runs it faster."""
 PAUSE_POLL_S = 30.0
-COOL_GRACE_S = 120.0
 BED_SETTLE_S = 30.0
 
 
@@ -291,8 +292,14 @@ class PrinterWatcher:
 
     async def _cool_after_failure(self, kind: str) -> None:
         """A cancelled or failed print leaves the heaters on unless the printer's own macro switched them off; after
-        a short grace, an idle printer still heating gets TURN_OFF_HEATERS."""
-        await asyncio.sleep(COOL_GRACE_S)
+        the printer's grace (`cool_after_error_s` / `cool_after_cancel_s`), an idle printer still heating gets
+        TURN_OFF_HEATERS. Which of the two cooled it is kept for the Health page."""
+        grace = (
+            self.p.cool_after_error_s
+            if kind == "print_error"
+            else self.p.cool_after_cancel_s
+        )
+        await asyncio.sleep(grace * COOL_SCALE)
         st = self.status()
         if not self.mr.connected or st.get("klippy") != "ready":
             return
@@ -300,6 +307,7 @@ class PrinterWatcher:
             return
         hot = [n for n in ("extruder", "bed") if float(st[n].get("target") or 0) > 0]
         if not hot:
+            self._cooled(kind, "the printer")
             return
         why = "was cancelled" if kind == "print_cancelled" else "stopped with an error"
         try:
@@ -309,19 +317,27 @@ class PrinterWatcher:
                 self.p.name,
                 "heaters_left_on",
                 "critical",
-                f"The {' and '.join(hot)} still heat {COOL_GRACE_S / 60:g} min after the print {why}; switching them off failed ({e})",
+                f"The {' and '.join(hot)} still heat {grace:g} s after the print {why}; switching them off failed ({e})",
                 alert=True,
             )
         else:
+            self._cooled(kind, "the warden")
             ev = Event(
                 self.p.name,
                 "heaters_off_after_failure",
                 "warning",
-                f"Heaters off: the {' and '.join(hot)} still heated {COOL_GRACE_S / 60:g} min after the print {why}.",
+                f"Heaters off: the {' and '.join(hot)} still heated {grace:g} s after the print {why}.",
                 alert=True,
             )
         self.store.add(ev)
         await self._alert(ev)
+
+    def _cooled(self, kind: str, by: str) -> None:
+        if self.jobs:
+            self.jobs.kv_set(
+                f"cooled_by:{self.p.name}",
+                json.dumps({"by": by, "kind": kind, "at": time.time()}),
+            )
 
     async def _read_power(self) -> dict[str, Any] | None:
         assert self.ha and self.p.power_entity

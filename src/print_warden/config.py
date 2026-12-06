@@ -103,6 +103,10 @@ class Printer:
     power_entity: str | None = None
     spool_scale_entity: str | None = None
     maintenance: dict[str, Interval] = field(default_factory=dict)
+    cool_after_error_s: float = 120.0
+    """How long after a print stops with an error the warden waits before switching off heaters still on."""
+    cool_after_cancel_s: float = 120.0
+    """The same after a cancel; a printer's own CANCEL_PRINT often switches them off first."""
 
     @property
     def ws_url(self) -> str:
@@ -372,6 +376,7 @@ _PRINTER = {
     "bed_check": {"camera": None, "region": None, "threshold": None, "min_agreements": None, "pose": _POSE,
                   "rehome_y": None},
     "maintenance": {ANY: {"every_hours": None, "every_days": None}},
+    "cool_after_error_s": None, "cool_after_cancel_s": None,
 }  # fmt: skip
 SCHEMA: dict[str, Any] = {
     "printers": {ANY: _PRINTER},
@@ -468,6 +473,8 @@ def load(path: str | Path) -> Config:
             auto_start=bool(p.get("auto_start", False)),
             location=(p.get("location") or None),
             power_device=(p.get("power_device") or None),
+            cool_after_error_s=float(p.get("cool_after_error_s", 120)),
+            cool_after_cancel_s=float(p.get("cool_after_cancel_s", 120)),
             track_spool_usage=bool(p.get("track_spool_usage", True)),
             bed_check=_bed_check(p.get("bed_check")),
             auto_start_hours=p.get("auto_start_hours") or None,

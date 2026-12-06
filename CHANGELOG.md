@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Per-printer cooling grace: `cool_after_error_s` and `cool_after_cancel_s` (120 s each, as before) set how long the
+  warden waits before switching off heaters still on after a failed or cancelled print. The Health page says who
+  cooled the printer last time, the printer's own macro or the warden.
 - The Health page warns when a printer host's clock is more than 30 s off the warden's (read from Moonraker's HTTP
   `Date` header), and says when a newer release is out, with the update command for a pulled image or a source
   build. `server.update_check: false` turns off the once-a-day request to GitHub's releases API. Images built by

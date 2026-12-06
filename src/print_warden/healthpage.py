@@ -95,6 +95,20 @@ def _printer(name: str, p: dict[str, Any], now: float) -> str:
             "warn" if due else "",
         )
     )
+    cooled = p.get("cooled_by")
+    if cooled:
+        after = "an error" if cooled.get("kind") == "print_error" else "a cancel"
+        rows.append(
+            _row(
+                "Last cool-down",
+                f"by {_e(cooled['by'])} after {after}, {_e(_ago(now - float(cooled['at'])))}",
+            )
+        )
+    if p.get("cool_after"):
+        err, can = p["cool_after"]
+        rows.append(
+            _row("Cools after", f"{err:g} s (error) · {can:g} s (cancel)", "mute")
+        )
     if p.get("power_device"):
         rows.append(_row("Power device", _e(p["power_device"])))
     last = p.get("last_print")

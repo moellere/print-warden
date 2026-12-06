@@ -632,3 +632,12 @@ Done when: CI replays real Klipper behaviour for the fault, the cancel and the e
 
 Done when: a skewed printer clock and an outdated warden both show on the Health tab.
 
+## Phase 53 — Cooling after a failure, per printer ✅ (build)
+
+- ✅ `cool_after_error_s` and `cool_after_cancel_s` on each printer (120 s by default, the old fixed grace) set how long
+  the warden waits after a print errors or is cancelled before switching off heaters still on.
+- ✅ Each cool-down is recorded: by the warden (it sent TURN_OFF_HEATERS) or by the printer (the heaters were already
+  off, as garagex4's CANCEL_PRINT does). The Health page shows the last one and the printer's two graces.
+
+Done when: a printer set to 30 s is cooled 30 s after an error.
+

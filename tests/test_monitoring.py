@@ -1,5 +1,6 @@
 import asyncio
 import dataclasses
+import json
 
 import httpx
 import pytest
@@ -291,7 +292,7 @@ def mr_calls(monkeypatch):
     monkeypatch.setattr(watcher_mod.moonraker, "cancel_print", cancel)
     monkeypatch.setattr(watcher_mod.moonraker, "heaters_off", heaters_off)
     monkeypatch.setattr(watcher_mod, "PAUSE_POLL_S", 0.01)
-    monkeypatch.setattr(watcher_mod, "COOL_GRACE_S", 0.01)
+    monkeypatch.setattr(watcher_mod, "COOL_SCALE", 0.0001)
     return calls
 
 
@@ -438,3 +439,30 @@ async def test_an_unreadable_gcode_store_still_records_what_klipper_said(
     )
     await w._outcome_prompt(w.jobs.get(job["id"]), ev, None)
     assert w.jobs.get(job["id"])["failure_cause"] == "mcu_comm_lost"
+
+
+async def test_the_cooling_grace_is_per_printer_and_records_who_cooled(
+    w, mr_calls, monkeypatch
+):
+    slept = []
+    real_sleep = asyncio.sleep
+
+    async def sleep(s):
+        slept.append(s)
+        await real_sleep(0)
+
+    monkeypatch.setattr(watcher_mod.asyncio, "sleep", sleep)
+    monkeypatch.setattr(watcher_mod, "COOL_SCALE", 1.0)
+    w.p = dataclasses.replace(w.p, cool_after_error_s=30, cool_after_cancel_s=90)
+    job = _printing_job(w.jobs)
+    _paused(w, job, state="error", targets=(240, 80))
+    await w._cool_after_failure("print_error")
+    assert slept[-1] == 30 and mr_calls == ["heaters_off"]
+    assert json.loads(w.jobs.kv_get("cooled_by:p"))["by"] == "the warden"
+    _paused(
+        w, job, state="standby", targets=(0, 0)
+    )  # the printer's own CANCEL_PRINT got there first
+    await w._cool_after_failure("print_cancelled")
+    assert slept[-1] == 90 and mr_calls == ["heaters_off"]
+    cooled = json.loads(w.jobs.kv_get("cooled_by:p"))
+    assert (cooled["by"], cooled["kind"]) == ("the printer", "print_cancelled")

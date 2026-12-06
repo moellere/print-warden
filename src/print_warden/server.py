@@ -2745,6 +2745,8 @@ def health_data() -> dict[str, Any]:
         p["activity"] = w.status()["activity"]
         p["findings"] = json.loads(JOBS.kv_get(f"health_findings:{n}") or "[]")
         p["power_device"] = w.p.power_device
+        p["cooled_by"] = json.loads(JOBS.kv_get(f"cooled_by:{n}") or "null")
+        p["cool_after"] = (w.p.cool_after_error_s, w.p.cool_after_cancel_s)
         last = next(iter(JOBS.list(n, 1, states=("done", "failed"))), None)
         p["last_print"] = (
             {k: last.get(k) for k in ("name", "state", "finished_at")} if last else None

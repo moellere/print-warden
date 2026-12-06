@@ -72,3 +72,19 @@ def test_health_shows_skew_and_an_update():
         "v0.18.0 is out" in page
         and "docker compose pull &amp;&amp; docker compose up -d" in page
     )
+
+
+def test_health_shows_who_cooled_last():
+    from datetime import datetime
+
+    data = {"ok": True, "printers": {"x4": {"connected": True, "klippy": "ready", "cool_after": (120.0, 120.0),
+            "cooled_by": {"by": "the printer", "kind": "print_error", "at": 1000.0}}}}  # fmt: skip
+    page = healthpage.render(
+        data,
+        {"checks": {}, "version": "x"},
+        now=datetime.fromtimestamp(1060).astimezone(),
+    )
+    assert (
+        "by the printer after an error, 60 s ago" in page
+        and "120 s (error) · 120 s (cancel)" in page
+    )

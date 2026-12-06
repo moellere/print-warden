@@ -480,7 +480,9 @@ shutdown with its cause and hint, printer-health findings, maintenance due, the 
 then the warden's own connections (Home Assistant, Spoolman, Obico, sign-in), free storage and the version. It also
 warns when a printer host's clock is more than 30 s off the warden's (Moonraker's history uses that clock; keep it
 on NTP), and when a newer release is out, with the update command for an image or a source build
-(`server.update_check: false` turns the daily check off). It links
+(`server.update_check: false` turns the daily check off). Each card also says who cooled the printer after its last
+failed or cancelled print: the printer's own macro, or the warden, which switches off heaters still on
+`cool_after_error_s` / `cool_after_cancel_s` (per printer, 120 s each by default) after the print stopped. It links
 the raw `/healthz` JSON, which stays the contract for monitors.
 
 Each printer card says what the printer is doing, in words: *heating: bed 62/80 °C*, *start sequence: homing,
