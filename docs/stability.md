@@ -114,7 +114,7 @@ Names and argument names; `?` marks an optional argument. Result fields are only
 | `/health` | the health page (the facts of `/healthz`, for a person) |
 | `/history` | past prints with filters; label and reprint (POST, operator sign-in only) |
 | `/inbox` | the prompts still waiting, with their buttons (operator sign-in only) |
-| `/queue` | the status page's queue controls: reorder, offer, skip (POST, operator sign-in only) |
+| `/queue` | the status page's queue controls: reorder, offer, skip, move to another printer (POST, operator sign-in only) |
 | `/ntfy/tap` | a button on an ntfy notification (POST, a signed one-time tap token) |
 | `/oauth/callback` | the browser sign-in's return from the identity provider (public hostname, `pages: true`) |
 | `/signin`, `/signout` | the operator's sign-in, with `PRINT_WARDEN_OPERATOR_PASSWORD` |

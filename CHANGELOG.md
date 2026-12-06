@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Move to <printer>** on a queued job on `/status` (signed in): sliced again for the other printer with the same
+  material, quality, copies, orientation and overrides, queued there, and the old job skipped (Undo under Recent).
+  Offered only where the material is configured and loaded.
 - Per-printer cooling grace: `cool_after_error_s` and `cool_after_cancel_s` (120 s each, as before) set how long the
   warden waits before switching off heaters still on after a failed or cancelled print. The Health page says who
   cooled the printer last time, the printer's own macro or the warden.

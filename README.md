@@ -465,8 +465,10 @@ take it.
 
 Signed in (not with the token alone), each queued job on `/status` has **Top**, **↑**, **↓**, **Offer now** and
 **Skip**. Reordering changes which job the queue offers next; Offer now sends that job's Start offer to the phone and
-the inbox; Skip is listed under Recent in the inbox, with Undo. None of them starts a print. Moving a job to another
-printer means slicing it again for that printer, so it stays a new submission.
+the inbox; Skip is listed under Recent in the inbox, with Undo. **Move to <printer>** appears for each other printer
+with the job's material and quality configured (and loaded, when the warden knows what is loaded): it slices the
+job's model again there with the same settings, queues it, and skips the old job (Undo under Recent brings it back).
+A 3MF project moves as its plate's geometry. None of them starts a print.
 
 **History** lists the last 30 days of prints (`?days=` for more), newest first, filtered by printer and by outcome
 (good, failed, unlabelled). Each shows material and quality, time, grams, cost, kWh, how it ended, the Klipper

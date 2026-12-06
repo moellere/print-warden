@@ -641,3 +641,15 @@ Done when: a skewed printer clock and an outdated warden both show on the Health
 
 Done when: a printer set to 30 s is cooled 30 s after an error.
 
+## Phase 54 — Move a queued job to another printer ✅ (build)
+
+- ✅ `_move_targets` lists the printers a queued job may move to: sliceable, with its material and quality configured,
+  and its material loaded when the warden knows what is loaded.
+- ✅ "Move to <printer>" on `/status` (operator sign-in) copies the job's STL to the uploads, slices it with
+  `_submit_job` for that printer with the same material, quality, copies, orientation, overrides and offer flag, keeps
+  the model page's attribution, and skips the old job, recorded under Recent so Undo restores it. The bed and slice
+  checks apply as for any job; the new job starts only on a tap.
+- A 3MF project moves as its plate's geometry (its per-object settings are not carried over).
+
+Done when: a job queued on one printer is printed on the other without resubmitting it.
+
