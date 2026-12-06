@@ -613,7 +613,9 @@ Done when: wyolax1's bed is cleared and its next print offered from another netw
 - ✅ The shutdown recording showed Mainsail's emergency stop as "Shutdown due to webhooks request", which the
   classifier did not know; it is `emergency_stop` now. A Klipper shutdown also settles the running job at once.
 - ✅ The fault recording replays to `move_out_of_range`, and its heaters are switched off by the cooling step under
-  the warden. On the live run no cooling event was logged; that is left to the warden's log from that evening.
+  the warden. On the live run the X4's own CANCEL_PRINT (most likely sent by its touchscreen after the error) switched
+  them off 40 s later, inside the warden's 2-minute grace, so the cooling step had nothing to do; the vendor clean-up
+  (`error` → `standby`, file reset) is not a second event.
 - ✅ A refused phone tap says why.
 
 Done when: CI replays real Klipper behaviour for the fault, the cancel and the emergency stop.

@@ -264,3 +264,30 @@ def test_mainsails_emergency_stop_is_an_emergency_stop():
     msg = "Shutdown due to webhooks request\\nOnce the underlying issue is corrected, use the FIRMWARE_RESTART command"
     assert classify_shutdown(msg)[0] == "emergency_stop"
     assert classify_shutdown("Shutdown due to M112 command")[0] == "emergency_stop"
+
+
+def test_the_vendor_cleanup_after_an_error_is_not_a_second_event():
+    """On garagex4, an error is followed ~40 s later by the vendor CANCEL_PRINT (error -> standby, file reset)."""
+    eng = RuleEngine("p", Rules())
+    st = {
+        "webhooks": {"state": "ready"},
+        "print_stats": {"state": "printing", "filename": "warden/x.gcode"},
+    }
+    eng.evaluate(st, None, 10.0)
+    out = eng.evaluate(
+        {
+            **st,
+            "print_stats": {
+                "state": "error",
+                "filename": "warden/x.gcode",
+                "message": "Move out of range",
+            },
+        },
+        None,
+        11.0,
+    )
+    assert [e.kind for e in out if e.kind.startswith("print_")] == ["print_error"]
+    later = eng.evaluate(
+        {**st, "print_stats": {"state": "standby", "filename": ""}}, None, 50.0
+    )
+    assert not [e for e in later if e.kind.startswith("print_")]

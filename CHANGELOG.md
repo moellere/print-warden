@@ -9,7 +9,9 @@ From garagex4's real recordings (Phase 37):
 - An emergency stop from Mainsail or Fluidd ("Shutdown due to webhooks request") is classified `emergency_stop`, and a
   Klipper shutdown settles the running job at once (failed, with the cause) instead of when Klipper restarts.
 - A phone tap the warden cannot apply (a Skip on an offer already skipped, say) now says why in an alert.
-- The three garagex4 recordings are replayed in CI, the cancel and the shutdown under the real warden.
+- The three garagex4 recordings are replayed in CI, the cancel and the shutdown under the real warden. On garagex4 the
+  vendor CANCEL_PRINT (run by a cancel, and by the touchscreen after an error) resets the file and switches the
+  heaters off; the clean-up after an error is not counted as a second event.
 
 ## 0.16.0
 
