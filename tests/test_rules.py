@@ -231,3 +231,36 @@ def test_m112_is_an_emergency_stop():
     from print_warden.rules import classify_shutdown
 
     assert classify_shutdown("Shutdown due to M112 command")[0] == "emergency_stop"
+
+
+def test_a_cancel_that_resets_the_file_is_a_cancel():
+    """garagex4's CANCEL_PRINT drops print_stats from printing straight to standby with the filename cleared."""
+    eng = RuleEngine("p", Rules())
+    st = {
+        "webhooks": {"state": "ready"},
+        "print_stats": {"state": "printing", "filename": "warden/x.gcode"},
+    }
+    eng.evaluate(st, None, 10.0)
+    out = eng.evaluate(
+        {
+            **st,
+            "print_stats": {"state": "standby", "filename": "", "print_duration": 60},
+        },
+        None,
+        11.0,
+    )
+    ev = next(e for e in out if e.kind == "print_cancelled")
+    assert ev.data["filename"] == "warden/x.gcode" and "reset the file" in ev.message
+    assert not [
+        e
+        for e in eng.evaluate(
+            {**st, "print_stats": {"state": "standby", "filename": ""}}, None, 12.0
+        )
+        if e.kind == "print_cancelled"
+    ]
+
+
+def test_mainsails_emergency_stop_is_an_emergency_stop():
+    msg = "Shutdown due to webhooks request\\nOnce the underlying issue is corrected, use the FIRMWARE_RESTART command"
+    assert classify_shutdown(msg)[0] == "emergency_stop"
+    assert classify_shutdown("Shutdown due to M112 command")[0] == "emergency_stop"

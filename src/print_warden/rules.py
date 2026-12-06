@@ -53,6 +53,11 @@ SHUTDOWN_CAUSES: tuple[tuple[str, str, str], ...] = (
         "a move went past an axis limit: check the gcode or homing",
     ),
     (
+        "shutdown due to webhooks request",
+        "emergency_stop",
+        "an emergency stop (Mainsail's or Fluidd's stop button, via Moonraker): FIRMWARE_RESTART once the printer is safe",
+    ),
+    (
         "m112",
         "emergency_stop",
         "an emergency stop (M112 or a stop button): FIRMWARE_RESTART once the printer is safe",
@@ -105,6 +110,8 @@ class RuleEngine:
         self.printer = printer
         self.rules = rules
         self.prev_state: str | None = None
+        self.prev_filename = ""
+        """The file of the print in progress: some printers clear it when they cancel (see `evaluate`)."""
         self.prev_klippy: str | None = None
         self.prev_layer: int | None = None
         self.heater_since: dict[str, float] = {}
@@ -225,6 +232,23 @@ class RuleEngine:
                         filament_used_mm=ps.get("filament_used"),
                     )
                 )
+            elif state == "standby" and self.prev_state in ("printing", "paused"):
+                # Some printers' CANCEL_PRINT resets the file (SDCARD_RESET_FILE) instead of reporting
+                # "cancelled": the state drops straight to standby with the filename cleared (an Artillery X4).
+                dur = ps.get("print_duration") or 0
+                was = fn or self.prev_filename
+                out.append(
+                    self._ev(
+                        "print_cancelled",
+                        "warning",
+                        f"Cancelled {was} after {dur / 3600:.1f} h (the printer reset the file)",
+                        filename=was,
+                        print_duration=dur,
+                        filament_used_mm=ps.get("filament_used"),
+                    )
+                )
+        if state in ("printing", "paused") and fn:
+            self.prev_filename = fn
         self.prev_state = state
 
         out.extend(self._temperatures(st))

@@ -1840,7 +1840,10 @@ async def _handle_action(action: str, data: dict[str, Any], via: str) -> str | N
                 return f"{verb.lower()} refused: {res['why']}"
     except (KeyError, ValueError, httpx.HTTPError) as e:
         log.warning("HA action %s: %s", action, e)
-        return str(e) or type(e).__name__
+        why = str(e).strip("'") or type(e).__name__
+        if HA and via != "the web inbox":  # the inbox shows the reason on its page
+            await HA.alert("warden", "info", "tap not applied", why)
+        return why
     return None
 
 

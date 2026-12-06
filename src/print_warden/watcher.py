@@ -175,13 +175,14 @@ class PrinterWatcher:
             self._meter_event(ev, job)
         frames = self.job_dir
         deferred = False
-        if ev.kind in FINAL_KINDS:
+        shutdown = ev.kind == "klippy_shutdown" and job is not None
+        if ev.kind in FINAL_KINDS or shutdown:
             await self._light(False)
             self.job_dir = None
             if self.bed:
                 self.bed.set_state(self.p.name, "occupied", ev.kind)
                 self._spawn(self._after_print(job, ev.kind))
-            if ev.kind != "print_complete":
+            if ev.kind != "print_complete" and not shutdown:
                 self._spawn(self._cool_after_failure(ev.kind))
             used = ev.data.get("filament_used_mm")
             if job:
@@ -388,6 +389,19 @@ class PrinterWatcher:
                         "print_started seen",
                         started_at=time.time(),
                     )
+        elif ev.kind == "klippy_shutdown":
+            # A shutdown ends the print for good: settle the job now rather than when Klipper restarts.
+            active = self.jobs.find_active(self.p.name)
+            if active and active["state"] == "printing":
+                return self.jobs.transition(
+                    active["id"],
+                    "failed",
+                    ev.kind,
+                    finished_at=time.time(),
+                    error=ev.message,
+                    failure_cause=ev.data.get("cause") or "unknown",
+                    failure_detail=str(ev.data.get("state_message") or "")[:400],
+                )
         elif ev.kind in FINAL_KINDS:
             active = self.jobs.find_active(self.p.name)
             if active and (
