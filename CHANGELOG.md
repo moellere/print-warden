@@ -1,6 +1,9 @@
 # Changelog
 
-## Unreleased
+## 0.17.0
+
+Since 0.16.0: what garagex4's real recordings showed (Phase 37). **Upgrade notes:** no config changes are needed.
+On a host that builds the image from source, update with `docker compose up -d --build` after syncing the release.
 
 From garagex4's real recordings (Phase 37):
 - A cancel on a printer whose CANCEL_PRINT resets the file (`printing` → `standby`, filename cleared, never
