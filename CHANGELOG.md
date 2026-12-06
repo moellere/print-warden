@@ -1,6 +1,11 @@
 # Changelog
 
-## Unreleased
+## 0.18.0
+
+Since 0.17.0: printer clocks and new releases on the Health page, cooling after a failure per printer, and moving a
+queued job to another printer.
+**Upgrade notes:** no config changes are needed. The Health page asks GitHub once a day for the newest release;
+`server.update_check: false` turns that off. `cool_after_error_s` / `cool_after_cancel_s` default to the old 120 s.
 
 - **Move to <printer>** on a queued job on `/status` (signed in): sliced again for the other printer with the same
   material, quality, copies, orientation and overrides, queued there, and the old job skipped (Undo under Recent).
