@@ -620,3 +620,36 @@ Done when: wyolax1's bed is cleared and its next print offered from another netw
 
 Done when: CI replays real Klipper behaviour for the fault, the cancel and the emergency stop.
 
+## Phase 52 — Health knows about clocks and releases ✅ (build)
+
+- ✅ Each printer card on `/health` compares the printer host's clock with the warden's, from the HTTP `Date` header
+  of Moonraker's `/server/info` against the middle of the request, and warns past 30 s (garagex4 was 112 s behind;
+  Moonraker's history, and so a print settled after a restart, carries that clock).
+- ✅ The warden card names the newest release, from GitHub's public releases API once a day at most
+  (`server.update_check: false` turns it off), and when one is newer, the update command: `docker compose pull`
+  for a released image (`PRINT_WARDEN_BUILD=image`, set by the release workflow) or a checkout of the tag and
+  `docker compose up -d --build` for a source build.
+
+Done when: a skewed printer clock and an outdated warden both show on the Health tab.
+
+## Phase 53 — Cooling after a failure, per printer ✅ (build)
+
+- ✅ `cool_after_error_s` and `cool_after_cancel_s` on each printer (120 s by default, the old fixed grace) set how long
+  the warden waits after a print errors or is cancelled before switching off heaters still on.
+- ✅ Each cool-down is recorded: by the warden (it sent TURN_OFF_HEATERS) or by the printer (the heaters were already
+  off, as garagex4's CANCEL_PRINT does). The Health page shows the last one and the printer's two graces.
+
+Done when: a printer set to 30 s is cooled 30 s after an error.
+
+## Phase 54 — Move a queued job to another printer ✅ (build)
+
+- ✅ `_move_targets` lists the printers a queued job may move to: sliceable, with its material and quality configured,
+  and its material loaded when the warden knows what is loaded.
+- ✅ "Move to <printer>" on `/status` (operator sign-in) copies the job's STL to the uploads, slices it with
+  `_submit_job` for that printer with the same material, quality, copies, orientation, overrides and offer flag, keeps
+  the model page's attribution, and skips the old job, recorded under Recent so Undo restores it. The bed and slice
+  checks apply as for any job; the new job starts only on a tap.
+- A 3MF project moves as its plate's geometry (its per-object settings are not carried over).
+
+Done when: a job queued on one printer is printed on the other without resubmitting it.
+

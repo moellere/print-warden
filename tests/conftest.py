@@ -34,6 +34,8 @@ storage:
   keep_days: 14
 policy:
   approval_ttl_minutes: 15
+server:
+  update_check: false
 """
 )
 os.environ["PRINT_WARDEN_CONFIG"] = str(_ROOT / "printers.yaml")

@@ -518,3 +518,65 @@ def test_a_refused_phone_tap_says_why(clean_queues, monkeypatch):
     j = server.JOBS.transition(_staged()["id"], "skipped")
     why = asyncio.run(server._on_ha_action(f"PRINT_WARDEN_SKIP_{j['id']}", {}))
     assert "cannot move to skipped" in why and alerts == [("tap not applied", why)]
+
+
+def test_a_queued_job_moves_to_the_other_printer(op, clean_queues, monkeypatch):
+    from types import SimpleNamespace
+
+    async def no_spool(printer, mat):
+        return {}, None
+
+    async def slice_stl(cfg, path, out, *a, **kw):
+        g = out / "x.gcode"
+        g.write_text(";x\n")
+        return SimpleNamespace(gcode=g, preview=None, est_seconds=60, filament_g=1, filament_m=0.3,
+                               layers=1, max_z=1, warnings=[], blockers=[], cached=False)  # fmt: skip
+
+    uploaded = []
+
+    async def upload(base, path, remote):
+        uploaded.append(remote)
+
+    monkeypatch.setattr(server, "_spool_temps", no_spool)
+    monkeypatch.setattr(server.slicer, "slice_stl", slice_stl)
+    monkeypatch.setattr(server.moonraker, "upload_gcode", upload)
+    stl = server.CFG.storage_dir / "jobs" / "testp" / "move-test" / "part.stl"
+    stl.parent.mkdir(parents=True, exist_ok=True)
+    stl.write_text(
+        "solid c\nfacet normal 0 0 1\nouter loop\nvertex 0 0 0\nvertex 20 0 0\n"
+        "vertex 0 20 10\nendloop\nendfacet\nendsolid c\n"
+    )
+    for n in ("testp", "testq"):
+        server.JOBS.kv_set(f"loaded_material:{n}", "PLA")
+    old = server.JOBS.transition(
+        server.JOBS.create(printer="testp", name="part", material="PLA", quality="standard",
+                           remote_name="warden/p.gcode", stl=str(stl), offer=False)["id"],
+        "staged",
+    )  # fmt: skip
+    assert server._move_targets(old) == ["testq"]
+    server.JOBS.kv_set("loaded_material:testq", "PETG")
+    assert server._move_targets(old) == []  # the wrong material is loaded there
+    server.JOBS.kv_set("loaded_material:testq", "PLA")
+    csrf = _sign_in(op)
+    assert ">Move to testq</button>" in op.get("/status").text
+    r = op.post(
+        "/queue",
+        data={"csrf": csrf, "action": "move", "to": "testq", "job_id": old["id"]},
+    )
+    assert r.status_code == 200 and "sliced for testq and queued there" in r.text, (
+        r.text
+    )
+    assert server.JOBS.get(old["id"])["state"] == "skipped"
+    new = server.JOBS.queue("testq")[-1]
+    assert (new["name"], new["material"], new["printer"]) == (
+        "part",
+        "PLA",
+        "testq",
+    ) and len(uploaded) == 1
+    assert any("moved from testp" in e["note"] for e in new["log"])
+    assert "Moved to testq" in op.get("/inbox").text  # Undo brings the old job back
+    bad = op.post(
+        "/queue",
+        data={"csrf": csrf, "action": "move", "to": "nope", "job_id": new["id"]},
+    )
+    assert bad.status_code == 409

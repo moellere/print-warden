@@ -15,6 +15,7 @@ from typing import Any
 
 from . import nav
 from .status import CSS
+from .upkeep_checks import SKEW_WARN_S
 
 STALE_S = 30
 LOW_DISK_GB = 2.0
@@ -49,6 +50,19 @@ def _printer(name: str, p: dict[str, Any], now: float) -> str:
     else:
         cls = "warn" if upd is not None and upd > STALE_S else "ok"
         rows.append(_row("Moonraker", f"connected, updated {_e(_ago(upd))}", cls))
+    skew = p.get("clock_skew_s")
+    if skew is not None:
+        off = abs(float(skew))
+        if off > SKEW_WARN_S:
+            rows.append(
+                _row(
+                    "Clock",
+                    f"{off:.0f} s {'ahead of' if skew > 0 else 'behind'} the warden: keep the printer host on NTP",
+                    "warn",
+                )
+            )
+        else:
+            rows.append(_row("Clock", "in step with the warden", "ok"))
     klippy = p.get("klippy")
     rows.append(
         _row("Klipper", _e(klippy or "unknown"), "ok" if klippy == "ready" else "bad")
@@ -81,6 +95,20 @@ def _printer(name: str, p: dict[str, Any], now: float) -> str:
             "warn" if due else "",
         )
     )
+    cooled = p.get("cooled_by")
+    if cooled:
+        after = "an error" if cooled.get("kind") == "print_error" else "a cancel"
+        rows.append(
+            _row(
+                "Last cool-down",
+                f"by {_e(cooled['by'])} after {after}, {_e(_ago(now - float(cooled['at'])))}",
+            )
+        )
+    if p.get("cool_after"):
+        err, can = p["cool_after"]
+        rows.append(
+            _row("Cools after", f"{err:g} s (error) · {can:g} s (cancel)", "mute")
+        )
     if p.get("power_device"):
         rows.append(_row("Power device", _e(p["power_device"])))
     last = p.get("last_print")
@@ -119,7 +147,18 @@ def _services(s: dict[str, Any]) -> str:
         rows.append(
             _row("Storage", f"{disk:.1f} GB free", "warn" if disk < LOW_DISK_GB else "")
         )
-    rows.append(_row("Version", _e(s.get("version"))))
+    if s.get("update"):
+        rows.append(
+            _row(
+                "Version",
+                f"{_e(s.get('version'))} · <b>{_e(s.get('latest'))} is out</b><br>"
+                f'<code class="mute">{_e(s["update"])}</code>',
+                "warn",
+            )
+        )
+    else:
+        latest = f" (newest {_e(s['latest'])})" if s.get("latest") else ""
+        rows.append(_row("Version", _e(s.get("version")) + latest))
     return (
         f'<section class="card"><h2>Warden</h2><table>{"".join(rows)}</table></section>'
     )

@@ -80,14 +80,25 @@ def _queue_buttons(j: dict[str, Any], i: int, n: int, csrf: str) -> str:
     if i < n - 1:
         acts.append(("down", "↓"))
     acts += [("offer", "Offer now"), ("skip", "Skip")]
+    hidden = (
+        f'<input type="hidden" name="csrf" value="{_e(csrf)}">'
+        f'<input type="hidden" name="job_id" value="{jid}">'
+    )
+    moves = "".join(
+        '<form class="act q" method="post" action="/queue" style="display:inline;margin:0">'
+        f'{hidden}<input type="hidden" name="action" value="move">'
+        f'<input type="hidden" name="to" value="{_e(t)}"><button>Move to {_e(t)}</button></form> '
+        for t in j.get("move_to") or []
+    )
     return (
         '<form class="act q" method="post" action="/queue" style="margin:4px 0 0">'
-        f'<input type="hidden" name="csrf" value="{_e(csrf)}"><input type="hidden" name="job_id" value="{jid}">'
+        + hidden
         + "".join(
             f'<button name="action" value="{a}">{_e(label)}</button> '
             for a, label in acts
         )
         + "</form>"
+        + moves
     )
 
 

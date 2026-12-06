@@ -1,0 +1,90 @@
+import httpx
+
+from print_warden import healthpage, upkeep_checks
+
+
+async def test_clock_skew_reads_moonrakers_date_header():
+    def handler(req):
+        return httpx.Response(
+            200, json={}, headers={"date": "Sat, 05 Dec 2026 21:15:00 GMT"}
+        )
+
+    c = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    skew = await upkeep_checks.clock_skew("http://printer:7125", c)
+    assert (
+        skew is not None and abs(skew) > 0
+    )  # this host's clock is not 2026-12-05 21:15:00
+
+    async def boom(*a, **kw):
+        raise httpx.ConnectError("down")
+
+    c.get = boom
+    assert await upkeep_checks.clock_skew("http://printer:7125", c) is None
+
+
+async def test_the_release_check_caches_and_compares(monkeypatch):
+    calls = []
+
+    def handler(req):
+        calls.append(str(req.url))
+        return httpx.Response(200, json={"tag_name": "v0.18.0"})
+
+    monkeypatch.setattr(upkeep_checks, "_RELEASE", {"at": 0.0, "tag": None})
+    c = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    assert await upkeep_checks.latest_release(c, now=1000) == "v0.18.0"
+    assert (
+        await upkeep_checks.latest_release(c, now=2000) == "v0.18.0" and len(calls) == 1
+    )
+    assert calls[0] == upkeep_checks.RELEASES_URL
+    assert upkeep_checks.newer("v0.18.0", "0.17.0") and not upkeep_checks.newer(
+        "v0.17.0", "0.17.0"
+    )
+    assert not upkeep_checks.newer(None, "0.17.0") and upkeep_checks.newer(
+        "v1.0.0", "0.17.0"
+    )
+
+
+def test_the_update_command_follows_the_deployment(monkeypatch):
+    monkeypatch.setenv("PRINT_WARDEN_BUILD", "image")
+    assert (
+        upkeep_checks.update_command("v0.18.0")
+        == "docker compose pull && docker compose up -d"
+    )
+    monkeypatch.setenv("PRINT_WARDEN_BUILD", "source")
+    assert "git checkout v0.18.0" in upkeep_checks.update_command("v0.18.0")
+
+
+def test_health_shows_skew_and_an_update():
+    data = {"ok": True, "printers": {"x4": {"connected": True, "klippy": "ready", "clock_skew_s": -112.0},
+                                     "b": {"connected": True, "klippy": "ready", "clock_skew_s": 2.0}}}  # fmt: skip
+    services = {
+        "checks": {},
+        "version": "0.17.0",
+        "latest": "v0.18.0",
+        "update": "docker compose pull && docker compose up -d",
+    }
+    page = healthpage.render(data, services)
+    assert (
+        "112 s behind the warden: keep the printer host on NTP" in page
+        and "in step with the warden" in page
+    )
+    assert (
+        "v0.18.0 is out" in page
+        and "docker compose pull &amp;&amp; docker compose up -d" in page
+    )
+
+
+def test_health_shows_who_cooled_last():
+    from datetime import datetime
+
+    data = {"ok": True, "printers": {"x4": {"connected": True, "klippy": "ready", "cool_after": (120.0, 120.0),
+            "cooled_by": {"by": "the printer", "kind": "print_error", "at": 1000.0}}}}  # fmt: skip
+    page = healthpage.render(
+        data,
+        {"checks": {}, "version": "x"},
+        now=datetime.fromtimestamp(1060).astimezone(),
+    )
+    assert (
+        "by the printer after an error, 60 s ago" in page
+        and "120 s (error) · 120 s (cancel)" in page
+    )

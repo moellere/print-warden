@@ -160,7 +160,7 @@ async def serve(
     from . import server, watcher
 
     # The warden's own grace periods run at the demo's speed, as the prints do.
-    watcher.COOL_GRACE_S /= speed
+    watcher.COOL_SCALE = 1 / speed
     watcher.BED_SETTLE_S /= speed
     watcher.PAUSE_POLL_S = min(watcher.PAUSE_POLL_S, 2.0)
     for name in PRINTERS:

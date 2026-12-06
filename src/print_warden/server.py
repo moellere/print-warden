@@ -67,6 +67,7 @@ from . import (
     status,
     threemf,
     upkeep,
+    upkeep_checks,
 )
 from . import health as phealth
 from .bedcheck import BedStore
@@ -2715,7 +2716,23 @@ async def _services() -> dict[str, Any]:
         free = shutil.disk_usage(CFG.storage_dir).free / 1e9
     except OSError:
         free = None
-    data = {"checks": checks, "free_gb": free, "version": __version__}
+    skew: dict[str, float | None] = {}
+    latest = None
+    async with httpx.AsyncClient(timeout=5) as c:
+        for n, w in WATCHERS.items():
+            skew[n] = await upkeep_checks.clock_skew(w.p.moonraker, c)
+        if CFG.update_check:
+            latest = await upkeep_checks.latest_release(c)
+    data = {
+        "checks": checks,
+        "free_gb": free,
+        "version": __version__,
+        "skew": skew,
+        "latest": latest,
+        "update": upkeep_checks.update_command(latest)
+        if latest and upkeep_checks.newer(latest, __version__)
+        else None,
+    }
     _SERVICES.update(at=time.time(), data=data)
     return data
 
@@ -2728,6 +2745,8 @@ def health_data() -> dict[str, Any]:
         p["activity"] = w.status()["activity"]
         p["findings"] = json.loads(JOBS.kv_get(f"health_findings:{n}") or "[]")
         p["power_device"] = w.p.power_device
+        p["cooled_by"] = json.loads(JOBS.kv_get(f"cooled_by:{n}") or "null")
+        p["cool_after"] = (w.p.cool_after_error_s, w.p.cool_after_cancel_s)
         last = next(iter(JOBS.list(n, 1, states=("done", "failed"))), None)
         p["last_print"] = (
             {k: last.get(k) for k in ("name", "state", "finished_at")} if last else None
@@ -2736,10 +2755,14 @@ def health_data() -> dict[str, Any]:
 
 
 async def health_page(request: Request) -> HTMLResponse:
+    services = await _services()
+    data = health_data()
+    for n, p in data["printers"].items():
+        p["clock_skew_s"] = (services.get("skew") or {}).get(n)
     return HTMLResponse(
         healthpage.render(
-            health_data(),
-            await _services(),
+            data,
+            services,
             token=request.query_params.get("token"),
             inbox_count=await _inbox_count(request),
         )
@@ -2764,6 +2787,7 @@ async def status_data() -> dict[str, Any]:
         p["queue_jobs"] = [
             {
                 "id": j["id"],
+                "move_to": _move_targets(j),
                 "blocked": bool(j.get("slice_blockers")),
                 "name": j["name"],
                 "material": j["material"],
@@ -2941,6 +2965,79 @@ async def ntfy_tap(request: Request) -> JSONResponse:
     )
 
 
+def _move_targets(job: dict[str, Any]) -> list[str]:
+    """The other printers a queued job could move to: sliceable there, with its material configured, and loaded when
+    the warden knows what is loaded."""
+    out = []
+    for n, w in WATCHERS.items():
+        if n == job["printer"] or not w.p.machine:
+            continue
+        mat = str(job.get("material") or "").upper()
+        if (
+            mat not in w.p.filaments
+            or str(job.get("quality") or "").lower() not in w.p.processes
+        ):
+            continue
+        loaded = JOBS.kv_get(f"loaded_material:{n}")
+        if loaded and loaded.upper() != mat:
+            continue
+        out.append(n)
+    return out
+
+
+async def _move_job(jid: str, to: str, via: str) -> dict[str, Any]:
+    """Slice a queued job's model again for printer `to` with the same settings, queue it there, and skip the old one
+    (kept under Recent, so Undo brings it back). The new job starts only on a tap, like any job."""
+    job = JOBS.get(jid)
+    if job["state"] != "staged":
+        raise ValueError(f"{job['name']} is {job['state']}, no longer queued")
+    if to not in _move_targets(job):
+        raise ValueError(
+            f"{job['name']} cannot move to {to}: material, quality or slicer setup does not fit"
+        )
+    stl = Path(job.get("stl") or "")
+    if not stl.is_file():
+        raise ValueError(f"the model of {job['name']} is gone; submit it again")
+    UPLOADS.mkdir(parents=True, exist_ok=True)
+    copy = UPLOADS / f"moved_{jid}_{stl.name}"
+    shutil.copyfile(stl, copy)
+    new = await _submit_job(
+        printer=to,
+        model=copy.name,
+        material=job["material"],
+        quality=job.get("quality") or "standard",
+        name=job["name"],
+        overrides=job.get("overrides") or None,
+        copies=int(job.get("copies") or 1),
+        orient=bool(job.get("orient")),
+        offer=bool(job.get("offer")),
+    )
+    JOBS.note(
+        new["id"],
+        f"moved from {job['printer']} (job {jid}) by {via}",
+        **{
+            k: job.get(k)
+            for k in ("source_url", "source_title", "author", "license")
+            if job.get(k)
+        },
+    )
+    await _skip_job(jid, f"moved to {to} ({via}) as job {new['id']}")
+    inbox.remember(
+        JOBS,
+        {
+            "at": time.time(),
+            "action": f"PRINT_WARDEN_SKIP_{jid}",
+            "verb": "SKIP",
+            "arg": jid,
+            "via": via,
+            "choice": f"Moved to {to}",
+            "title": f"{job['name']} on {job['printer']}",
+            "refused": None,
+        },
+    )
+    return new
+
+
 async def queue_page(request: Request) -> Response:
     """`/queue`: a signed-in operator reorders, offers or skips a staged job from `/status`. Nothing here starts a
     print; a Skip is kept under Recent in the inbox, with Undo."""
@@ -2962,6 +3059,18 @@ async def queue_page(request: Request) -> Response:
             to = {"up": i - 1, "down": i + 1, "top": 0}[action]
             move_job(jid, max(0, to))
             message = f"{job['name']}: moved to position {max(0, to) + 1} on {job['printer']}."
+        elif action == "move":
+            dest = str(form.get("to") or "")
+            new = await _move_job(jid, dest, "the queue on /status")
+            message = (
+                f"{job['name']}: sliced for {dest} and queued there"
+                + (
+                    f" ({'; '.join(new['slice_blockers'])})"
+                    if new.get("slice_blockers")
+                    else ""
+                )
+                + ". Undo is under Recent in the inbox."
+            )
         elif action == "offer":
             await request_start(jid)
             message = f"{job['name']}: offered on the phone and in the inbox."
@@ -2985,7 +3094,7 @@ async def queue_page(request: Request) -> Response:
             raise ValueError(f"unknown action {action!r}")
     except PermissionError as e:
         error, code = str(e), 403
-    except (KeyError, ValueError) as e:
+    except (KeyError, ValueError, OSError, httpx.HTTPError) as e:
         error, code = str(e).strip("'"), 409
     return HTMLResponse(
         status.render(

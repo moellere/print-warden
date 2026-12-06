@@ -103,6 +103,10 @@ class Printer:
     power_entity: str | None = None
     spool_scale_entity: str | None = None
     maintenance: dict[str, Interval] = field(default_factory=dict)
+    cool_after_error_s: float = 120.0
+    """How long after a print stops with an error the warden waits before switching off heaters still on."""
+    cool_after_cancel_s: float = 120.0
+    """The same after a cancel; a printer's own CANCEL_PRINT often switches them off first."""
 
     @property
     def ws_url(self) -> str:
@@ -201,6 +205,8 @@ class Config:
     spoolman_url: str | None = None
     api_token: str | None = None
     operator_password: str | None = None
+    update_check: bool = True
+    """Once a day, ask GitHub for the newest release so the Health page can say an update is out."""
     """Signs a person in to `/status`, `/stage`, `/spools` and `/inbox`; never given to MCP clients."""
     oauth: OAuthConfig | None = None
     thingiverse_token: str | None = None
@@ -370,6 +376,7 @@ _PRINTER = {
     "bed_check": {"camera": None, "region": None, "threshold": None, "min_agreements": None, "pose": _POSE,
                   "rehome_y": None},
     "maintenance": {ANY: {"every_hours": None, "every_days": None}},
+    "cool_after_error_s": None, "cool_after_cancel_s": None,
 }  # fmt: skip
 SCHEMA: dict[str, Any] = {
     "printers": {ANY: _PRINTER},
@@ -381,7 +388,7 @@ SCHEMA: dict[str, Any] = {
     "obico": {"url": None, "webhook_secret_env": None},
     "storage": {"dir": None, "keep_days": None},
     "server": {
-        "host": None, "port": None, "public_url": None, "token_env": None, "operator_password_env": None,
+        "host": None, "port": None, "public_url": None, "token_env": None, "operator_password_env": None, "update_check": None,
         "oauth": {
             "issuer": None, "resource": None, "audience": None, "jwks_url": None, "scopes": None,
             "groups_claim": None, "operator_groups": None, "queue_groups": None,
@@ -466,6 +473,8 @@ def load(path: str | Path) -> Config:
             auto_start=bool(p.get("auto_start", False)),
             location=(p.get("location") or None),
             power_device=(p.get("power_device") or None),
+            cool_after_error_s=float(p.get("cool_after_error_s", 120)),
+            cool_after_cancel_s=float(p.get("cool_after_cancel_s", 120)),
             track_spool_usage=bool(p.get("track_spool_usage", True)),
             bed_check=_bed_check(p.get("bed_check")),
             auto_start_hours=p.get("auto_start_hours") or None,
@@ -513,6 +522,7 @@ def load(path: str | Path) -> Config:
         ),
         spoolman_url=((raw.get("spoolman") or {}).get("url") or "").rstrip("/") or None,
         api_token=os.environ.get(sv.get("token_env", "PRINT_WARDEN_TOKEN")) or None,
+        update_check=bool(sv.get("update_check", True)),
         operator_password=os.environ.get(
             sv.get("operator_password_env", "PRINT_WARDEN_OPERATOR_PASSWORD")
         )

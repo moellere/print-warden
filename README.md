@@ -465,8 +465,10 @@ take it.
 
 Signed in (not with the token alone), each queued job on `/status` has **Top**, **↑**, **↓**, **Offer now** and
 **Skip**. Reordering changes which job the queue offers next; Offer now sends that job's Start offer to the phone and
-the inbox; Skip is listed under Recent in the inbox, with Undo. None of them starts a print. Moving a job to another
-printer means slicing it again for that printer, so it stays a new submission.
+the inbox; Skip is listed under Recent in the inbox, with Undo. **Move to <printer>** appears for each other printer
+with the job's material and quality configured (and loaded, when the warden knows what is loaded): it slices the
+job's model again there with the same settings, queues it, and skips the old job (Undo under Recent brings it back).
+A 3MF project moves as its plate's geometry. None of them starts a print.
 
 **History** lists the last 30 days of prints (`?days=` for more), newest first, filtered by printer and by outcome
 (good, failed, unlabelled). Each shows material and quality, time, grams, cost, kWh, how it ended, the Klipper
@@ -477,7 +479,12 @@ the same gcode; it starts only on a tap.
 
 **Health** shows, per printer, the Moonraker connection and how fresh its last update is, Klipper's state, the last
 shutdown with its cause and hint, printer-health findings, maintenance due, the last print and the week's outcomes;
-then the warden's own connections (Home Assistant, Spoolman, Obico, sign-in), free storage and the version. It links
+then the warden's own connections (Home Assistant, Spoolman, Obico, sign-in), free storage and the version. It also
+warns when a printer host's clock is more than 30 s off the warden's (Moonraker's history uses that clock; keep it
+on NTP), and when a newer release is out, with the update command for an image or a source build
+(`server.update_check: false` turns the daily check off). Each card also says who cooled the printer after its last
+failed or cancelled print: the printer's own macro, or the warden, which switches off heaters still on
+`cool_after_error_s` / `cool_after_cancel_s` (per printer, 120 s each by default) after the print stopped. It links
 the raw `/healthz` JSON, which stays the contract for monitors.
 
 Each printer card says what the printer is doing, in words: *heating: bed 62/80 °C*, *start sequence: homing,

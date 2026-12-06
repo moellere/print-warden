@@ -137,7 +137,10 @@ upgraded in place on start.
 
 ## Upgrade
 
-Pull or rebuild, then `docker compose up -d`. Schema changes are additive and applied at start-up (new columns are
+With `image:` in `compose.yml` (a released image), `docker compose pull && docker compose up -d`. With `build: .` (built
+from this repository), `pull` changes nothing: `git fetch --tags && git checkout v<version>` in the checkout, then
+`docker compose up -d --build`. The Health page names the newest release and the command for the way it was
+deployed (`server.update_check: false` stops its once-a-day request to GitHub). Schema changes are additive and applied at start-up (new columns are
 added to existing databases). Read `CHANGELOG.md` first: some releases change defaults (0.2.0 adds
 `curr_bed_type: High Temp Plate` to the house rules and blocks starts until the bed is marked clear after a print).
 
