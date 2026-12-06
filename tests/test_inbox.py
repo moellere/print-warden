@@ -503,3 +503,18 @@ def test_chat_answers_are_in_recent_with_undo(op, clean_queues, ready):
     assert (
         uid is None
     )  # a print has started since, so Bed cleared can no longer be undone
+
+
+def test_a_refused_phone_tap_says_why(clean_queues, monkeypatch):
+    import asyncio
+
+    alerts = []
+
+    async def alert(printer, severity, title, message, snapshot_url=None):
+        alerts.append((title, message))
+        return True
+
+    monkeypatch.setattr(server.HA, "alert", alert)
+    j = server.JOBS.transition(_staged()["id"], "skipped")
+    why = asyncio.run(server._on_ha_action(f"PRINT_WARDEN_SKIP_{j['id']}", {}))
+    assert "cannot move to skipped" in why and alerts == [("tap not applied", why)]

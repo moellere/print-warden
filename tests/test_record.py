@@ -104,7 +104,11 @@ async def test_every_recording_replays_to_its_recorded_end(path):
     await asyncio.wait_for(p._task, 10)
     want = end[-1]["data"]["print_stats"]["state"] if end else None
     assert p.state["print_stats"]["state"] == want
-    assert p.state["print_stats"]["filename"] == "warden/job_cube.gcode"
+    # a printer whose cancel resets the file (garagex4) ends with no filename, as recorded
+    cleared = bool(end) and end[-1]["data"]["print_stats"].get("filename") == ""
+    assert p.state["print_stats"]["filename"] == (
+        "" if cleared else "warden/job_cube.gcode"
+    )
     hist = next((e["data"] for e in events if e["kind"] == "history"), [])
     if hist:
         assert p.history[0]["filename"] == "warden/job_cube.gcode"
@@ -156,3 +160,53 @@ async def test_the_warden_diagnoses_a_replayed_print(tmp_path):
 
             # the recording stops at Klipper's shutdown signal; what the job does after one is for a real recording
             assert (await _until(shut_down, 30))["cause"] == "emergency_stop"
+
+
+async def test_garagex4_replays_under_the_warden(tmp_path):
+    """garagex4's own recordings under the real warden: a cancel that drops to standby with the file reset settles
+    the job as cancelled; an emergency stop from Mainsail settles it at once with cause emergency_stop."""
+    from print_warden import validate
+    from tests.test_demo_e2e import Phone, _until, running_demo
+
+    rec = Path(__file__).parent / "data" / "recordings"
+    with running_demo(
+        tmp_path,
+        "--replay",
+        f"demo-a={rec / 'garagex4-cancel.jsonl'}",
+        "--replay",
+        f"demo-b={rec / 'garagex4-shutdown.jsonl'}",
+    ) as (root, port, sp):
+        phone = Phone(sp)
+        from print_warden import config
+
+        cfg = config.load(root / "printers.yaml")
+        results = validate.Results.load(root / "data" / "validation.json")
+        async with validate.McpWarden(f"http://127.0.0.1:{port}", "demo") as w:
+            jobs = {}
+            for printer in ("demo-a", "demo-b"):
+                await w.call(
+                    "mark_bed_clear",
+                    printer=printer,
+                    authorized_by="test: the bed is empty",
+                )
+                job = await validate._cube_job(
+                    validate.Ctx(cfg, w, printer, {}, results)
+                )
+                await w.call("request_start", job_id=job["id"])
+                await phone.tap(f"PRINT_WARDEN_START_{job['id']}")
+                jobs[printer] = job["id"]
+
+            async def settled(jid):
+                j = await w.call("job_status", job_id=jid)
+                return j if j["state"] in ("done", "failed") else None
+
+            cancelled = await _until(lambda: settled(jobs["demo-a"]), 60)
+            assert cancelled["state"] == "failed"
+            assert any(
+                "print_cancelled" in (e.get("note") or "") for e in cancelled["log"]
+            )
+            stopped = await _until(lambda: settled(jobs["demo-b"]), 60)
+            assert (
+                stopped["state"] == "failed"
+                and stopped["failure_cause"] == "emergency_stop"
+            )

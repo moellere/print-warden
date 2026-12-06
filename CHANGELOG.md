@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+From garagex4's real recordings (Phase 37):
+- A cancel on a printer whose CANCEL_PRINT resets the file (`printing` → `standby`, filename cleared, never
+  `cancelled`) now settles the job as cancelled, cools the heaters and asks for the outcome. Before, the job stayed
+  "printing" until a restart.
+- An emergency stop from Mainsail or Fluidd ("Shutdown due to webhooks request") is classified `emergency_stop`, and a
+  Klipper shutdown settles the running job at once (failed, with the cause) instead of when Klipper restarts.
+- A phone tap the warden cannot apply (a Skip on an offer already skipped, say) now says why in an alert.
+- The three garagex4 recordings are replayed in CI, the cancel and the shutdown under the real warden. On garagex4 the
+  vendor CANCEL_PRINT (run by a cancel, and by the touchscreen after an error) resets the file and switches the
+  heaters off; the clean-up after an error is not counted as a second event.
+
 ## 0.16.0
 
 Since 0.15.1: the Health and History pages, queue controls on `/status`, chat answers in Recent, ntfy as a second

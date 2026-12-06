@@ -151,6 +151,8 @@ added to existing databases). Read `CHANGELOG.md` first: some releases change de
 | No phone buttons | HA notify service name; the HA websocket must be connected (warden log "subscribed to HA notification actions") |
 | Estimates look off | `printer_stats` → `estimate_accuracy` and `eta_correction` |
 | A printer shows offline | `/healthz` → `connected`, `last_update_s_ago`; Moonraker URL and network |
+| Heaters left on after a failed print | the warden switches them off 2 min after an error or cancel (`heaters_off_after_failure` in `get_events`); if no such event, the warden log around that time |
+| Odd times on settled jobs | the printer host's clock: Moonraker's history uses it, so keep it on NTP (`timedatectl`) |
 
 ## Status contract
 

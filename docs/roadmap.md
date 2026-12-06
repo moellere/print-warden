@@ -605,3 +605,18 @@ Done when: a Start tapped in the ntfy app starts the print, and the same button 
 
 Done when: wyolax1's bed is cleared and its next print offered from another network.
 
+## Phase 37 — Act on the real recordings ✅ (build)
+
+- ✅ garagex4's recordings of rows 39, 13 and 25 are in `tests/data/recordings/` and replay in CI.
+- ✅ The cancel recording showed a gap: this printer's cancel never reports `cancelled`; it drops to `standby` and
+  clears the filename. `RuleEngine` now reads `printing`/`paused` → `standby` as a cancel, with the file it last saw.
+- ✅ The shutdown recording showed Mainsail's emergency stop as "Shutdown due to webhooks request", which the
+  classifier did not know; it is `emergency_stop` now. A Klipper shutdown also settles the running job at once.
+- ✅ The fault recording replays to `move_out_of_range`, and its heaters are switched off by the cooling step under
+  the warden. On the live run the X4's own CANCEL_PRINT (most likely sent by its touchscreen after the error) switched
+  them off 40 s later, inside the warden's 2-minute grace, so the cooling step had nothing to do; the vendor clean-up
+  (`error` → `standby`, file reset) is not a second event.
+- ✅ A refused phone tap says why.
+
+Done when: CI replays real Klipper behaviour for the fault, the cancel and the emergency stop.
+
