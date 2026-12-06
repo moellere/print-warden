@@ -201,6 +201,8 @@ class Config:
     spoolman_url: str | None = None
     api_token: str | None = None
     operator_password: str | None = None
+    update_check: bool = True
+    """Once a day, ask GitHub for the newest release so the Health page can say an update is out."""
     """Signs a person in to `/status`, `/stage`, `/spools` and `/inbox`; never given to MCP clients."""
     oauth: OAuthConfig | None = None
     thingiverse_token: str | None = None
@@ -381,7 +383,7 @@ SCHEMA: dict[str, Any] = {
     "obico": {"url": None, "webhook_secret_env": None},
     "storage": {"dir": None, "keep_days": None},
     "server": {
-        "host": None, "port": None, "public_url": None, "token_env": None, "operator_password_env": None,
+        "host": None, "port": None, "public_url": None, "token_env": None, "operator_password_env": None, "update_check": None,
         "oauth": {
             "issuer": None, "resource": None, "audience": None, "jwks_url": None, "scopes": None,
             "groups_claim": None, "operator_groups": None, "queue_groups": None,
@@ -513,6 +515,7 @@ def load(path: str | Path) -> Config:
         ),
         spoolman_url=((raw.get("spoolman") or {}).get("url") or "").rstrip("/") or None,
         api_token=os.environ.get(sv.get("token_env", "PRINT_WARDEN_TOKEN")) or None,
+        update_check=bool(sv.get("update_check", True)),
         operator_password=os.environ.get(
             sv.get("operator_password_env", "PRINT_WARDEN_OPERATOR_PASSWORD")
         )

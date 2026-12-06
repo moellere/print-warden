@@ -67,6 +67,7 @@ from . import (
     status,
     threemf,
     upkeep,
+    upkeep_checks,
 )
 from . import health as phealth
 from .bedcheck import BedStore
@@ -2715,7 +2716,23 @@ async def _services() -> dict[str, Any]:
         free = shutil.disk_usage(CFG.storage_dir).free / 1e9
     except OSError:
         free = None
-    data = {"checks": checks, "free_gb": free, "version": __version__}
+    skew: dict[str, float | None] = {}
+    latest = None
+    async with httpx.AsyncClient(timeout=5) as c:
+        for n, w in WATCHERS.items():
+            skew[n] = await upkeep_checks.clock_skew(w.p.moonraker, c)
+        if CFG.update_check:
+            latest = await upkeep_checks.latest_release(c)
+    data = {
+        "checks": checks,
+        "free_gb": free,
+        "version": __version__,
+        "skew": skew,
+        "latest": latest,
+        "update": upkeep_checks.update_command(latest)
+        if latest and upkeep_checks.newer(latest, __version__)
+        else None,
+    }
     _SERVICES.update(at=time.time(), data=data)
     return data
 
@@ -2736,10 +2753,14 @@ def health_data() -> dict[str, Any]:
 
 
 async def health_page(request: Request) -> HTMLResponse:
+    services = await _services()
+    data = health_data()
+    for n, p in data["printers"].items():
+        p["clock_skew_s"] = (services.get("skew") or {}).get(n)
     return HTMLResponse(
         healthpage.render(
-            health_data(),
-            await _services(),
+            data,
+            services,
             token=request.query_params.get("token"),
             inbox_count=await _inbox_count(request),
         )

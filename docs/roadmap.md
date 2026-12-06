@@ -620,3 +620,15 @@ Done when: wyolax1's bed is cleared and its next print offered from another netw
 
 Done when: CI replays real Klipper behaviour for the fault, the cancel and the emergency stop.
 
+## Phase 52 — Health knows about clocks and releases ✅ (build)
+
+- ✅ Each printer card on `/health` compares the printer host's clock with the warden's, from the HTTP `Date` header
+  of Moonraker's `/server/info` against the middle of the request, and warns past 30 s (garagex4 was 112 s behind;
+  Moonraker's history, and so a print settled after a restart, carries that clock).
+- ✅ The warden card names the newest release, from GitHub's public releases API once a day at most
+  (`server.update_check: false` turns it off), and when one is newer, the update command: `docker compose pull`
+  for a released image (`PRINT_WARDEN_BUILD=image`, set by the release workflow) or a checkout of the tag and
+  `docker compose up -d --build` for a source build.
+
+Done when: a skewed printer clock and an outdated warden both show on the Health tab.
+

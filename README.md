@@ -477,7 +477,10 @@ the same gcode; it starts only on a tap.
 
 **Health** shows, per printer, the Moonraker connection and how fresh its last update is, Klipper's state, the last
 shutdown with its cause and hint, printer-health findings, maintenance due, the last print and the week's outcomes;
-then the warden's own connections (Home Assistant, Spoolman, Obico, sign-in), free storage and the version. It links
+then the warden's own connections (Home Assistant, Spoolman, Obico, sign-in), free storage and the version. It also
+warns when a printer host's clock is more than 30 s off the warden's (Moonraker's history uses that clock; keep it
+on NTP), and when a newer release is out, with the update command for an image or a source build
+(`server.update_check: false` turns the daily check off). It links
 the raw `/healthz` JSON, which stays the contract for monitors.
 
 Each printer card says what the printer is doing, in words: *heating: bed 62/80 °C*, *start sequence: homing,

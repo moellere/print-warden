@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- The Health page warns when a printer host's clock is more than 30 s off the warden's (read from Moonraker's HTTP
+  `Date` header), and says when a newer release is out, with the update command for a pulled image or a source
+  build. `server.update_check: false` turns off the once-a-day request to GitHub's releases API. Images built by
+  the release workflow carry `PRINT_WARDEN_BUILD=image`; a local build is `source`.
+
 ## 0.17.0
 
 Since 0.16.0: what garagex4's real recordings showed (Phase 37). **Upgrade notes:** no config changes are needed.

@@ -14,6 +14,7 @@ COPY pyproject.toml README.md ./
 COPY src ./src
 COPY slicer/house-rules.json /opt/slicer/house-rules.json
 RUN python3 -m venv /venv && /venv/bin/pip install --no-cache-dir . && rm -rf /root/.cache
-ENV PATH=/venv/bin:$PATH PRINT_WARDEN_CONFIG=/config/printers.yaml
+ARG PRINT_WARDEN_BUILD=source
+ENV PATH=/venv/bin:$PATH PRINT_WARDEN_CONFIG=/config/printers.yaml PRINT_WARDEN_BUILD=${PRINT_WARDEN_BUILD}
 EXPOSE 8710
 CMD ["print-warden"]
