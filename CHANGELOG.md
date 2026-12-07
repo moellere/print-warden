@@ -1,6 +1,9 @@
 # Changelog
 
-## Unreleased
+## 0.19.0
+
+Since 0.18.0: timelapses that work on garagex4, and short ones long enough to watch. **Upgrade notes:** no config
+changes are needed. Timelapses already rendered keep their frames; the next print shows the difference.
 
 - Timelapses on garagex4 had 3 frames. Its G-code never sets `print_stats.info`, so layers are counted from Z, and
   the X4's start macro reports Z ~400 while probing; counting new Z maxima stopped there for the rest of the print.
