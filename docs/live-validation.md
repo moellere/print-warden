@@ -19,7 +19,10 @@ nothing: a setup that offers a job still waits for the tap.
   - **manual** rows are judged by eye or with another tool.
 - `validate <row> --printer P [--setup] [--by EM]` prints your step, sets up what it can with `--setup` (after a
   y/N), then checks the outcome against the warden's own state, polling for the row's time (`--wait` minutes
-  overrides it). A run whose checks pass is signed with `--by`. Each run is kept in `<storage>/validation.json`.
+  overrides it). A run whose checks pass is signed with `--by`. Each run is kept in `<storage>/validation.json`;
+  a run without `--by` never replaces a row already signed, marked n/a or tied to an issue.
+- `validate stage --printer P [--offer]` slices and stages a test cube (and sends its Start offer with `--offer`)
+  for a row that needs a print running, without recording anything against any row.
 - What the setups do:
   - row 1 slices and stages a test cube;
   - rows 4 and 5 send its Start offer;

@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- `validate <row> --setup` run to stage a print for another row no longer unsigns a row already signed, marked n/a
+  or tied to an issue: a run without `--by` over a settled row is shown but not recorded.
+- `validate stage --printer P [--offer]` slices and stages a test cube, and with `--offer` sends its Start offer,
+  without recording anything against any row.
+- The Health page's update hint for a source build names both ways a deploy folder is kept: a git clone
+  (`git checkout <tag>`) or a copy of the release files.
+
 ## 0.19.0
 
 Since 0.18.0: timelapses that work on garagex4, and short ones long enough to watch. **Upgrade notes:** no config

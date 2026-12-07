@@ -390,7 +390,8 @@ After a deploy that changes behaviour, run the live-validation runbook (`docs/li
 `print-warden validate` in the container:
 - `validate` lists the rows and their sign-off per printer;
 - `validate <row> --printer P --setup` sets up what the row needs (after a y/N), then checks the outcome against
-  the warden's own state;
+  the warden's own state (a run without `--by` leaves a signed row signed);
+- `validate stage --printer P [--offer]` stages a test cube (and sends its Start offer) without recording a row;
 - `--by <initials>` signs a passing run; `validate sign` records a row judged by eye, or `--issue <url>` for one
   that failed;
 - `validate sign <row|all> --printer P --na "<why>"` marks rows that do not apply to a printer;

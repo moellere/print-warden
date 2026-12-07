@@ -1041,6 +1041,13 @@ async def run_row(
         **({"by": ctx.by} if ctx.by and passed else {}),
     }
     for p in ctx.cfg.printers if row.every_printer else [ctx.printer]:
+        if entry["result"] != "signed" and _settled(ctx.results, n, p):
+            # a setup run used to stage something for another row must not undo a signature
+            out(
+                f"Row {n} on {p} stays {cell(ctx.results.get(n, p))}; this run is not recorded"
+                " (add --by to sign over it)."
+            )
+            continue
         ctx.results.record(n, p, entry)
     ctx.results.save()
     if passed:
@@ -1401,7 +1408,7 @@ def _parser() -> argparse.ArgumentParser:
     ap.add_argument(
         "what",
         nargs="?",
-        help="a row number, `session`, `sign`, `report` or `ready` (none: list the rows)",
+        help="a row number, `session`, `sign`, `report`, `ready` or `stage` (none: list the rows)",
     )
     ap.add_argument("row", nargs="?", help="with `sign`: the row, or `all`")
     ap.add_argument(
@@ -1431,6 +1438,11 @@ def _parser() -> argparse.ArgumentParser:
         help="row 35: a multi-plate 3MF already uploaded, instead of four cubes",
     )
     ap.add_argument("--url", help="the warden (default http://127.0.0.1:<port>)")
+    ap.add_argument(
+        "--offer",
+        action="store_true",
+        help="with `stage`: also send the cube's Start offer",
+    )
     ap.add_argument(
         "--rows", help="with `session`: which rows, e.g. 1-13,39 (default: all)"
     )
@@ -1491,6 +1503,8 @@ def main(argv: list[str]) -> int:
         else:
             print(f"{printer}: every row not already settled is n/a ({args.na})")
         return 0
+    if args.what == "stage":
+        return _run_stage(cfg, results, printer, args)
     if args.what == "session":
         if not printer or not args.by:
             print(
@@ -1538,6 +1552,38 @@ def main(argv: list[str]) -> int:
         while isinstance(e, ExceptionGroup) and e.exceptions:
             e = e.exceptions[0]
         print(f"cannot reach the warden at {url}: {e}")
+        return 1
+
+
+def _run_stage(
+    cfg: config.Config, results: Results, printer: str | None, args: argparse.Namespace
+) -> int:
+    """`validate stage --printer P [--offer]`: slice and stage a test cube (and send its Start offer), for a row
+    that needs a print running, without recording anything against any row."""
+    if not printer:
+        print("usage: print-warden validate stage --printer P [--offer]")
+        return 2
+    url = args.url or f"http://127.0.0.1:{cfg.port}"
+
+    async def go() -> int:
+        async with McpWarden(
+            url, os.environ.get("PRINT_WARDEN_TOKEN") or cfg.api_token
+        ) as w:
+            ctx = Ctx(cfg, w, printer, {}, results, None, args.model)
+            job = await _cube_job(ctx)
+            print(f"staged {job['name']} as job {job['id']} on {printer}")
+            if args.offer:
+                await w.call("request_start", job_id=job["id"])
+                print("Start offer sent: tap Start on the phone or in the inbox.")
+            results.save()
+            return 0
+
+    try:
+        return asyncio.run(go())
+    except (httpx.HTTPError, OSError, ExceptionGroup, WardenError) as e:
+        while isinstance(e, ExceptionGroup) and e.exceptions:
+            e = e.exceptions[0]
+        print(f"cannot stage on {printer} at {url}: {e}")
         return 1
 
 

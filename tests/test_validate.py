@@ -439,3 +439,24 @@ def test_the_sign_off_file_lists_what_is_left(cfg, results):
     text = path.read_text()
     assert "## Left for 1.0" in text and "testp: 47 row(s) left" in text
     path.unlink()
+
+
+async def test_a_run_without_by_leaves_a_signed_row_signed(cfg, results):
+    async def all_ok(c, **kw):
+        return [check.Result(check.OK, "x", "y")]
+
+    ctx = _ctx(cfg, results, FakeWarden(), 0, run_check=all_ok, by="EM")
+    assert (await _run(ctx, 0))[0] == 0
+    ctx = _ctx(cfg, results, FakeWarden(), 0, run_check=all_ok)
+    rc, out = await _run(ctx, 0)
+    assert rc == 0 and "stays" in out and "--by" in out
+    assert results.get(0, "testp")["result"] == "signed"
+    assert validate.Results.load(results.path).get(0, "testq")["by"] == "EM"
+
+
+def test_stage_needs_a_printer(cfg, results, capsys):
+    import argparse
+
+    args = argparse.Namespace(url=None, offer=False, model=None)
+    assert validate._run_stage(cfg, results, None, args) == 2
+    assert "validate stage --printer" in capsys.readouterr().out
