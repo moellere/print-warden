@@ -1,6 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.20.0
+
+Since 0.19.0: sign-off fixes from the garagex4 session. **Upgrade notes:** no config changes are needed.
+Rows that a setup run unsigned before this release stay unsigned; sign them again (garagex4's row 4 needs a fresh
+tap-started print).
 
 - `validate <row> --setup` run to stage a print for another row no longer unsigns a row already signed, marked n/a
   or tied to an issue: a run without `--by` over a settled row is shown but not recorded.
