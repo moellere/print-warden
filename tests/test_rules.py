@@ -64,11 +64,20 @@ def test_layer_from_z_ignores_hops():
     r = RuleEngine("p", Rules())
     r.evaluate(_st("standby"), None, now=0)
     layers = []
-    for z in (0.2, 0.6, 0.2, 0.4, 0.4):
+    # a layer holds its Z for seconds; the hop to 0.6 lasts a fraction of one
+    for t, z in (
+        (1, 0.2),
+        (3, 0.2),
+        (3.2, 0.6),
+        (3.4, 0.2),
+        (5, 0.2),
+        (5.2, 0.4),
+        (7, 0.4),
+    ):
         for e in r.evaluate(
             {**_st("printing"), "gcode_move": {"gcode_position": [0, 0, z]}},
             None,
-            now=1,
+            now=t,
         ):
             if e.kind == "layer_changed":
                 layers.append(e.data["layer"])
@@ -291,3 +300,48 @@ def test_the_vendor_cleanup_after_an_error_is_not_a_second_event():
         {**st, "print_stats": {"state": "standby", "filename": ""}}, None, 50.0
     )
     assert not [e for e in later if e.kind.startswith("print_")]
+
+
+def _replay_layers(name):
+    """garagex4's own recording through the rule engine, state merged update by update as the watcher does."""
+    import json
+    from pathlib import Path
+
+    path = Path(__file__).parent / "data" / "recordings" / f"garagex4-{name}.jsonl"
+    rows = [json.loads(line) for line in path.read_text().splitlines()]
+    state = {"webhooks": {"state": "ready"}}
+    for r in rows:
+        if r["kind"] == "snapshot":
+            for k, v in r["data"].items():
+                state[k] = dict(v) if isinstance(v, dict) else v
+    eng, layers, checks = RuleEngine("p", Rules()), [], []
+    for r in rows:
+        if r["kind"] != "status":
+            continue
+        for obj, fields in r["data"].items():
+            state.setdefault(obj, {}).update(fields)
+        for ev in eng.evaluate(state, None, 1000.0 + r["t"]):
+            if ev.kind == "layer_changed":
+                layers.append((ev.data["layer"], eng.z_now))
+            elif ev.kind == "first_layer_check":
+                checks.append(eng.z_now)
+    return layers, checks
+
+
+def test_garagex4_layers_are_counted_past_its_start_macro():
+    """The X4 never sets print_stats.info, its start macro reports Z ~400 while probing, and it hops ~0.64 mm at each
+    layer change: counting new Z maxima stopped at the probe height, so a timelapse got 3 frames. Settled heights
+    count each real layer once, hops excluded, and the first-layer prompt waits for the real layer 2."""
+    steps = [0.2, 0.44, 0.68, 0.92, 1.16, 1.4, 1.64, 1.88, 2.12]
+    layers, checks = _replay_layers("shutdown")
+    assert [round(z, 2) for _, z in layers][-len(steps) :] == steps
+    assert [n for n, _ in layers][-len(steps) :] == list(range(1, len(steps) + 1))
+    assert checks == [0.44]
+    cancel, checks = _replay_layers("cancel")
+    assert [round(z, 2) for _, z in cancel][-13:] == [
+        *steps,
+        2.36,
+        2.6,
+        2.84,
+        3.08,
+    ] and checks == [0.44]

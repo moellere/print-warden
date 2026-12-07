@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- Timelapses on garagex4 had 3 frames. Its G-code never sets `print_stats.info`, so layers are counted from Z, and
+  the X4's start macro reports Z ~400 while probing; counting new Z maxima stopped there for the rest of the print.
+  It also hops ~0.64 mm at each layer change. A layer is now a Z held for 1.5 s (a hop or a travel is not), a drop
+  of more than 2 mm restarts the count (the start macro ending), and the first-layer prompt waits for the real
+  layer 2 (below 1.5 mm) instead of firing during the start macro. Checked against garagex4's three recordings.
+- Timelapses of short prints were over almost at once (one frame per layer at a fixed 30 fps: a 21-layer print made
+  0.7 s). The frames now play at whatever rate gives about 10 s of video (2–30 frames a second), the video is encoded
+  at 30 fps, and the last frame is held for 2 s.
+
 ## 0.18.0
 
 Since 0.17.0: printer clocks and new releases on the Health page, cooling after a failure per printer, and moving a
