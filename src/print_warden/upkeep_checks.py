@@ -71,10 +71,10 @@ async def latest_release(
 
 def update_command(tag: str) -> str:
     """How to update, by how the warden was deployed. A source build may sit in a git clone or in a copy of the
-    release files, which the container cannot tell apart, so both ways are named."""
+    release files (`update.sh`), which the container cannot tell apart, so both ways are named."""
     if os.environ.get("PRINT_WARDEN_BUILD") == "image":
         return "docker compose pull && docker compose up -d"
     return (
-        f"bring the deploy folder to {tag} (in a git clone: git fetch --tags && git checkout {tag}; "
-        f"otherwise copy in the {tag} release files), then docker compose up -d --build"
+        f"./update.sh {tag} in the deploy folder (in a git clone: git fetch --tags && git checkout {tag}, "
+        "then docker compose up -d --build)"
     )

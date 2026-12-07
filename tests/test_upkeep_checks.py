@@ -52,6 +52,7 @@ def test_the_update_command_follows_the_deployment(monkeypatch):
     )
     monkeypatch.setenv("PRINT_WARDEN_BUILD", "source")
     assert "git checkout v0.18.0" in upkeep_checks.update_command("v0.18.0")
+    assert upkeep_checks.update_command("v0.18.0").startswith("./update.sh v0.18.0")
 
 
 def test_health_shows_skew_and_an_update():

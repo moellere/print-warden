@@ -676,11 +676,14 @@ Done when: garagex4's open rows can be settled from a phone without a shell on t
 Done when: a print whose layer counting stops early (garagex4's 3 frames for 21 layers) says so in its completion
 alert.
 
-## Phase 57 — Update a copied deploy folder in one step
+## Phase 57 — Update a copied deploy folder in one step ✅ (build)
 
-- `print-warden update <tag>` (run in the deploy folder, outside the container) downloads the release, replaces the
-  source files and keeps the config, `.env`, compose overrides and storage, then rebuilds. It refuses a git checkout.
-  The Health page's update hint names it.
+- ✅ `./update.sh v<version>` in a deploy folder that is a copy of the release files: downloads and unpacks the
+  release first (nothing changes if that fails), replaces `src/`, copies every other release file over its old copy,
+  and runs `docker compose up -d --build` (`--no-build` skips it). It refuses a git clone.
+- ✅ `printers.yaml`, `.env`, `data/` and `compose.override.yml` are never touched; an edited `compose.yml` or
+  `slicer/house-rules.json` is kept, with the release's copy as `<file>.new` (`.release-files` remembers what was
+  installed, so an unedited one follows the release).
+- ✅ The Health page's update hint for a source build names it.
 
 Done when: covomv moves to the next release with one command.
-

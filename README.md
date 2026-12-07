@@ -374,6 +374,10 @@ docker compose up -d --build             # Ubuntu 24.04 + OrcaSlicer 2.4.2 AppIm
 curl localhost:8710/healthz
 ```
 
+**Updating:** in a folder copied from a release, `./update.sh v<version>` downloads that release, keeps your
+`printers.yaml`, `.env`, `data/` and edited files, and rebuilds; in a git clone, check out the tag and rebuild. The
+Health page names the newest release and the command (`docs/operations.md`, Upgrade).
+
 **Try it without a printer:** `print-warden demo` runs the whole warden against two simulated printers, a
 simulated Home Assistant and a simulated slicer (no OrcaSlicer needed). The simulated printers come with cameras,
 history and a console.

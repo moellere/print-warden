@@ -13,6 +13,10 @@
   snapshots that failed during the print are named in the completion alert, noted on the job, logged as a
   `timelapse_problem` warning, and shown on the Health page with the last timelapse's frame count. A print with
   layers and a camera but no frames at all is reported too.
+- **Update a copied deploy folder in one step** (Phase 57): `./update.sh v<version>`, next to `compose.yml`,
+  downloads the release, replaces the source, keeps `printers.yaml`, `.env`, `data/`, `compose.override.yml` and any
+  `compose.yml` or `slicer/house-rules.json` you edited (the release's copy goes beside it as `.new`), then rebuilds.
+  It refuses a git clone. The Health page's update hint names it.
 
 ## 0.20.0
 
