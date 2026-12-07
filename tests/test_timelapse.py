@@ -58,3 +58,19 @@ async def test_a_short_print_makes_a_video_worth_watching(tmp_path):
     assert (
         11.0 <= float(info["format"]["duration"]) <= 13.0
     )  # 21 frames at 2.1 fps, then the last held 2 s
+
+
+def test_problems_name_too_few_frames_a_frozen_camera_and_failed_snapshots(tmp_path):
+    assert timelapse.problems(tmp_path / "none", None) == []
+    for i in range(3):
+        Image.new("RGB", (8, 8), (i * 80, 0, 0)).save(tmp_path / f"L{i:05d}.jpg")
+    assert timelapse.problems(tmp_path, 21) == [
+        "3 frame(s) for 21 layers"
+    ]  # garagex4's
+    assert timelapse.problems(tmp_path, 5) == []  # too short to judge
+    assert timelapse.problems(tmp_path, 6, failed=2) == ["2 snapshot(s) failed"]
+    for i in range(3):
+        Image.new("RGB", (8, 8)).save(tmp_path / f"L{i:05d}.jpg")
+    assert timelapse.problems(tmp_path, 4) == [
+        "every frame is the same picture (is the camera frozen?)"
+    ]

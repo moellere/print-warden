@@ -40,6 +40,13 @@ nothing: a setup that offers a job still waits for the tap.
   every row is signed, has an issue, or is n/a. A session ends with the same count on the phone and in its
   sign-off file.
 
+**From a browser:** the **Sign-off** tab (`/signoff`) shows the same rows per printer: what is left, what each
+asks of you and its last result, with the settled rows folded away. Signed in as the operator you can run a row's
+checks (tick its setup to run that first; your initials sign it when the checks pass), sign a manual row or one
+whose checks passed, mark a row n/a with a reason, and stage a test cube with or without its Start offer. A run goes
+on in the warden while the page refreshes and shows its output; one runs at a time. **sign-off table** downloads the
+rows left and the table below as Markdown. It writes the same `validation.json` as the commands here.
+
 **A whole printer in one go:** `print-warden validate session --printer garagex4 --by EM` walks every row in
 order and asks each step on the phone.
 - A setup runs only after you tap Go.

@@ -138,8 +138,11 @@ upgraded in place on start.
 ## Upgrade
 
 With `image:` in `compose.yml` (a released image), `docker compose pull && docker compose up -d`. With `build: .` (built
-from this repository), `pull` changes nothing: bring the folder to the release (`git fetch --tags && git checkout v<version>` in a git
-clone, or copy in that release's files), then `docker compose up -d --build`. The Health page names the newest release and the command for the way it was
+from this repository), `pull` changes nothing. In a folder that is a copy of the release files, `./update.sh v<version>` downloads the
+release, replaces the source and rebuilds: `printers.yaml`, `.env`, `data/` and `compose.override.yml` are never
+touched, and a `compose.yml` or `slicer/house-rules.json` you edited is kept, with the release's copy written next to
+it as `<file>.new` (`--no-build` skips the rebuild). In a git clone, `git fetch --tags && git checkout v<version>`,
+then `docker compose up -d --build`; `update.sh` refuses to run there. The Health page names the newest release and the command for the way it was
 deployed (`server.update_check: false` stops its once-a-day request to GitHub). Schema changes are additive and applied at start-up (new columns are
 added to existing databases). Read `CHANGELOG.md` first: some releases change defaults (0.2.0 adds
 `curr_bed_type: High Temp Plate` to the house rules and blocks starts until the bed is marked clear after a print).
