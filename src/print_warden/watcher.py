@@ -98,6 +98,8 @@ class PrinterWatcher:
         self.mr = MoonrakerClient(printer.ws_url, self._on_update, printer.moonraker)
         self.light_prior: str | None = None
         self.job_dir: Path | None = None
+        self.snap_failed = 0
+        """Layer snapshots that failed during the current print."""
         self.last_alert: dict[str, float] = {}
         self.last_update = 0.0
         self.meter = (
@@ -148,6 +150,7 @@ class PrinterWatcher:
                     self.p.name, "occupied", f"printing {ev.data.get('filename') or ''}"
                 )
             await self._light(True)
+            self.snap_failed = 0
             self.job_dir = (
                 self.cfg.storage_dir
                 / "timelapse"
@@ -194,10 +197,16 @@ class PrinterWatcher:
                     ev.message = completion_summary(
                         job, ev.data.get("print_duration") or 0, used
                     )
-            if frames and any(frames.glob("*.jpg")):
+            shots = bool(frames and any(frames.glob("*.jpg")))
+            expected = bool(
+                job and job.get("layers") and self.p.rules.layer_snapshot and cam
+            )
+            if frames and (shots or expected):
                 deferred = ev.alert and ev.kind == "print_complete"
                 self._spawn(
-                    self._finish_timelapse(frames, job, ev if deferred else None)
+                    self._finish_timelapse(
+                        frames, job, ev if deferred else None, self.snap_failed
+                    )
                 )
         self.store.add(ev)
         if ev.alert and not deferred:
@@ -469,10 +478,46 @@ class PrinterWatcher:
         self.jobs.note(job["id"], note, **fields)
 
     async def _finish_timelapse(
-        self, frames: Path, job: dict[str, Any] | None, deferred: Event | None
+        self,
+        frames: Path,
+        job: dict[str, Any] | None,
+        deferred: Event | None,
+        failed: int = 0,
     ) -> None:
-        """Render the timelapse; a completion alert held back for it goes out afterwards, with or without the link."""
-        out = await timelapse.render(frames)
+        """Render the timelapse; a completion alert held back for it goes out afterwards, with or without the link,
+        and says what is wrong with the frames. The last timelapse's frame count is kept for the Health page."""
+        out = await timelapse.render(frames) if any(frames.glob("*.jpg")) else None
+        layers = (job or {}).get("layers")
+        wrong = timelapse.problems(frames, layers, failed)
+        n = len(list(frames.glob("*.jpg"))) if frames.is_dir() else 0
+        if self.jobs:
+            self.jobs.kv_set(
+                f"timelapse:{self.p.name}",
+                json.dumps(
+                    {
+                        "at": time.time(),
+                        "frames": n,
+                        "layers": layers,
+                        "problems": wrong,
+                    }
+                ),
+            )
+        if wrong:
+            text = "Timelapse: " + "; ".join(wrong)
+            log.warning("%s %s", self.p.name, text)
+            if job and self.jobs:
+                self.jobs.note(job["id"], text)
+            self.store.add(
+                Event(
+                    self.p.name,
+                    "timelapse_problem",
+                    "warning",
+                    text,
+                    {"frames": n, "layers": layers, "problems": wrong},
+                )
+            )
+            if deferred:
+                deferred.message += f" — {text[0].lower()}{text[1:]}"
         if out:
             rel = str(out.relative_to(self.cfg.storage_dir))
             url = f"{self.cfg.public_url}/files/{rel}"
@@ -910,6 +955,8 @@ class PrinterWatcher:
             )
         except (httpx.HTTPError, OSError, ValueError) as e:
             log.warning("%s snapshot %s failed: %s", self.p.name, cam, e)
+            if into is not None:
+                self.snap_failed += 1
             return None
         if into is not None:
             into.mkdir(parents=True, exist_ok=True)

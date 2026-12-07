@@ -665,13 +665,16 @@ Done when: a job queued on one printer is printed on the other without resubmitt
 
 Done when: garagex4's open rows can be settled from a phone without a shell on the warden host.
 
-## Phase 56 — Notice a broken timelapse
+## Phase 56 — Notice a broken timelapse ✅ (build)
 
-- After rendering, compare the timelapse's frames with the print's layers; under half, the completion alert says
-  so and the Health page shows the last timelapse's frame count. Frames that are all the same, or a snapshot URL
-  that keeps failing, are named too.
+- ✅ `timelapse.problems`: fewer frames than half the slicer's layers (from 10 layers up), every frame the same
+  picture, or layer snapshots that failed during the print.
+- ✅ Named in the completion alert ("timelapse: 3 frame(s) for 21 layers"), noted on the job, logged as a
+  `timelapse_problem` warning; a print with layers and a camera but no frames is checked too.
+- ✅ The Health page shows the last timelapse's frames per printer, amber with the reason when something is wrong.
 
-Done when: a replay of garagex4's recording with the old Z counting raises the warning.
+Done when: a print whose layer counting stops early (garagex4's 3 frames for 21 layers) says so in its completion
+alert.
 
 ## Phase 57 — Update a copied deploy folder in one step
 

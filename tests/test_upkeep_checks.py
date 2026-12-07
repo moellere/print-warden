@@ -88,3 +88,24 @@ def test_health_shows_who_cooled_last():
         "by the printer after an error, 60 s ago" in page
         and "120 s (error) · 120 s (cancel)" in page
     )
+
+
+def test_health_shows_the_last_timelapse():
+    from datetime import datetime
+
+    tl = {
+        "at": 1000.0,
+        "frames": 3,
+        "layers": 21,
+        "problems": ["3 frame(s) for 21 layers"],
+    }
+    data = {
+        "ok": True,
+        "printers": {"x4": {"connected": True, "klippy": "ready", "timelapse": tl}},
+    }
+    page = healthpage.render(
+        data,
+        {"checks": {}, "version": "x"},
+        now=datetime.fromtimestamp(1060).astimezone(),
+    )
+    assert "Last timelapse" in page and "3 frame(s) for 21 layers, 60 s ago" in page

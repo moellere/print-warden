@@ -8,6 +8,11 @@
   checks passed, mark a row n/a with a reason, and stage a test cube with or without its Start offer, without a
   shell on the warden host. `/signoff/report` downloads the rows left and the sign-off table as Markdown. The token
   reads the page but presses nothing.
+- **A broken timelapse is noticed** (Phase 56): after a print the frames are checked against the slicer's layer
+  count. Fewer than half (garagex4's 3 frames for 21 layers), every frame the same picture (a frozen camera), or
+  snapshots that failed during the print are named in the completion alert, noted on the job, logged as a
+  `timelapse_problem` warning, and shown on the Health page with the last timelapse's frame count. A print with
+  layers and a camera but no frames at all is reported too.
 
 ## 0.20.0
 
