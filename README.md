@@ -397,6 +397,8 @@ After a deploy that changes behaviour, run the live-validation runbook (`docs/li
 - `validate sign <row|all> --printer P --na "<why>"` marks rows that do not apply to a printer;
 - `validate ready` prints what is left before 1.0, per printer, with the command for each row;
 - `validate report` prints the sign-off table;
+- the **Sign-off** tab (`/signoff`) does the same from a browser: run a row's checks, sign, mark n/a, stage a
+  cube, download the table (operator sign-in);
 - `validate session --printer P --by EM` walks every row in order from the phone (Go, Skip, Pass, Fail with a
   note) and writes the sign-off for the printer.
 
@@ -413,7 +415,7 @@ Access:
 | Route | Guard |
 |---|---|
 | `/mcp`, `/upload` | `PRINT_WARDEN_TOKEN` as `Authorization: Bearer …` or `?token=…` (open, with a startup warning, if unset) |
-| `/status`, `/stage`, `/spools` | the token, or the operator's sign-in (below) |
+| `/status`, `/history`, `/health`, `/signoff`, `/stage`, `/spools` | the token, or the operator's sign-in (below); their buttons take only the sign-in |
 | `/inbox` | the operator's sign-in only; off without `PRINT_WARDEN_OPERATOR_PASSWORD` |
 | `/obico/webhook` | `?secret=$OBICO_WEBHOOK_SECRET`; disabled if unset |
 | `/ha/action` | `?secret=$HA_ACTION_SECRET`; disabled if unset |
@@ -428,7 +430,7 @@ prompt with more, or one that asks for typed text, says "More choices in the inb
 a topic name nobody can guess on ntfy.sh, since job names travel in the message.
 
 **Signing in from a browser.** Set `PRINT_WARDEN_OPERATOR_PASSWORD` in `.env` and restart. Opening `/status`,
-`/stage`, `/spools` or `/inbox` without the token then asks for that password once per browser and keeps you signed
+`/stage`, `/spools`, `/signoff` or `/inbox` without the token then asks for that password once per browser and keeps you signed
 in for 30 days (an HttpOnly cookie; changing the password signs every browser out; five wrong tries lock sign-in for
 10 minutes). Never give this password to an MCP client: it is what tells the warden a person pressed the button.
 
@@ -464,7 +466,7 @@ not printing. It does what the phone's tap does: the bed is marked clear (a labe
 set up) and the next queued job is offered. Starts and cancels stay on the phone.
 
 Every page a person uses carries the same tabs: **Status**, **History**, **Inbox** (with the count of waiting prompts, when
-sign-in is on), **Add a print** (`/stage`), **Spools**, **Health** (`/health`) and, with `spoolman.url`
+sign-in is on), **Add a print** (`/stage`), **Spools**, **Health** (`/health`), **Sign-off** (`/signoff`) and, with `spoolman.url`
 set, **Spoolman ↗**, which opens Spoolman's own UI. A page opened with `?token=` keeps the token on the tabs that
 take it.
 

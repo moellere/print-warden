@@ -653,3 +653,31 @@ Done when: a printer set to 30 s is cooled 30 s after an error.
 
 Done when: a job queued on one printer is printed on the other without resubmitting it.
 
+## Phase 55 — Sign-off from the browser ✅ (build)
+
+- ✅ A **Sign-off** tab (`/signoff`): per printer, the rows not yet signed, n/a or tied to an issue, each with what
+  it asks, its kind and last result; the settled rows folded away.
+- ✅ For a signed-in operator: run a row's checks in the warden (its setup first when ticked; the initials sign it
+  when they pass), sign a manual row or one whose checks passed, mark a row n/a with a reason, stage a test cube
+  with or without its Start offer. One run at a time; the page refreshes and shows its output.
+- ✅ `/signoff/report` downloads the rows left and the sign-off table as Markdown. Same `validation.json` as
+  `print-warden validate`; the API token reads the page and presses nothing.
+
+Done when: garagex4's open rows can be settled from a phone without a shell on the warden host.
+
+## Phase 56 — Notice a broken timelapse
+
+- After rendering, compare the timelapse's frames with the print's layers; under half, the completion alert says
+  so and the Health page shows the last timelapse's frame count. Frames that are all the same, or a snapshot URL
+  that keeps failing, are named too.
+
+Done when: a replay of garagex4's recording with the old Z counting raises the warning.
+
+## Phase 57 — Update a copied deploy folder in one step
+
+- `print-warden update <tag>` (run in the deploy folder, outside the container) downloads the release, replaces the
+  source files and keeps the config, `.env`, compose overrides and storage, then rebuilds. It refuses a git checkout.
+  The Health page's update hint names it.
+
+Done when: covomv moves to the next release with one command.
+

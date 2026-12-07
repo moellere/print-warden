@@ -59,6 +59,7 @@ from . import (
     rules,
     schedule,
     signin,
+    signoffpage,
     slicer,
     spoolpage,
     spools,
@@ -68,6 +69,7 @@ from . import (
     threemf,
     upkeep,
     upkeep_checks,
+    validate,
 )
 from . import health as phealth
 from .bedcheck import BedStore
@@ -2937,6 +2939,164 @@ async def history_page(request: Request) -> Response:
     )
 
 
+SIGNOFF: dict[str, Any] = {"run": None}
+"""The sign-off page's current or last run: what, its output lines, done and rc."""
+
+
+def _signoff_results() -> validate.Results:
+    return validate.Results.load(CFG.storage_dir / "validation.json")
+
+
+def _signoff_warden() -> Any:
+    """The warden as `print-warden validate` reaches it: its own MCP endpoint on the loopback, with the API token."""
+    return validate.McpWarden(f"http://127.0.0.1:{CFG.port}", CFG.api_token)
+
+
+async def _signoff_run(
+    what: str, n: int | None, printer: str, setup: bool, by: str | None, offer: bool
+) -> int:
+    """A row's run (`validate <n> [--setup] --by`) or, with `n` None, `validate stage [--offer]`, its output kept in
+    SIGNOFF for the page."""
+    run: dict[str, Any] = {"what": what, "lines": [], "done": False, "rc": None}
+    SIGNOFF["run"] = run
+    results = _signoff_results()
+    rc = 1
+    try:
+        async with _signoff_warden() as w:
+            if n is None:
+                ctx = validate.Ctx(CFG, w, printer, {}, results)
+                job = await validate._cube_job(ctx)
+                run["lines"].append(
+                    f"staged {job['name']} as job {job['id']} on {printer}"
+                )
+                if offer:
+                    await w.call("request_start", job_id=job["id"])
+                    run["lines"].append(
+                        "Start offer sent: tap Start on the phone or in the inbox."
+                    )
+                results.save()
+                rc = 0
+            else:
+                ctx = validate.Ctx(
+                    CFG, w, printer, results.scratch(n, printer), results, by
+                )
+                rc = await validate.run_row(
+                    n, ctx, setup, None, lambda _: True, run["lines"].append
+                )
+    except (httpx.HTTPError, OSError, ExceptionGroup, validate.WardenError) as e:
+        while isinstance(e, ExceptionGroup) and e.exceptions:
+            e = e.exceptions[0]
+        run["lines"].append(f"cannot reach the warden's own MCP endpoint: {e}")
+    except Exception as e:  # the page shows it; the warden goes on
+        log.exception("sign-off run failed")
+        run["lines"].append(f"failed: {e}")
+    run["done"], run["rc"] = True, rc
+    return rc
+
+
+def _signoff_start(
+    what: str, n: int | None, printer: str, setup: bool, by: str | None, offer: bool
+) -> None:
+    SIGNOFF["task"] = asyncio.get_running_loop().create_task(
+        _signoff_run(what, n, printer, setup, by, offer)
+    )
+
+
+async def signoff_page(request: Request) -> Response:
+    """`/signoff`: the sign-off rows per printer. A signed-in operator runs, signs or marks them n/a, and stages a
+    test cube; a run goes on in the warden and its output shows at the top."""
+    operator = _operator(request)
+    message = error = None
+    code = 200
+    if request.method == "POST":
+        if not operator:
+            return HTMLResponse("sign in first", status_code=403)
+        form, refused = await _stage_form(request)
+        action = str(form.get("action") or "")
+        printer = str(form.get("printer") or "")
+        by = str(form.get("by") or "").strip()[:8]
+        try:
+            if refused:
+                raise PermissionError(refused)
+            if printer not in CFG.printers:
+                raise ValueError(f"unknown printer {printer!r}")
+            run = SIGNOFF["run"]
+            if run and not run["done"]:
+                raise ValueError(
+                    f"{run['what']} is still running; wait for it to finish"
+                )
+            n = -1
+            if action != "stage":
+                n = int(str(form.get("row") or "-1"))
+                if n not in validate.TITLES:
+                    raise ValueError(f"no row {n}")
+            results = _signoff_results()
+            if action == "na":
+                why = str(form.get("why") or "").strip()
+                if not why:
+                    raise ValueError("say why the row does not apply")
+                results.record(n, printer, {"result": "na", "why": why})
+                message = f"Row {n} on {printer}: n/a ({why})."
+            elif action == "sign":
+                row, e = validate.ROWS[n], results.get(n, printer)
+                if not by:
+                    raise ValueError("your initials sign the row")
+                if row.check and not (e and e["result"] == "pass"):
+                    raise ValueError(f"row {n} has checks: run them to sign it")
+                results.record(n, printer, {"result": "signed", "by": by})
+                message = f"Row {n} on {printer}: signed {by}."
+            elif action == "run":
+                if not by:
+                    raise ValueError("your initials sign the row when its checks pass")
+                setup = bool(form.get("setup"))
+                _signoff_start(
+                    f"Row {n} on {printer}" + (" with its setup" if setup else ""),
+                    n, printer, setup, by, False,
+                )  # fmt: skip
+                message = f"Row {n} is running on {printer}; this page refreshes until it finishes."
+            elif action == "stage":
+                offer = bool(form.get("offer"))
+                _signoff_start(
+                    f"A test cube on {printer}" + (" with its Start offer" if offer else ""),
+                    None, printer, False, None, offer,
+                )  # fmt: skip
+                message = f"Staging a test cube on {printer}."
+            else:
+                raise ValueError(f"unknown action {action!r}")
+            if by:
+                results.data["last_by"] = by
+            results.save()
+        except PermissionError as e:
+            error, code = str(e), 403
+        except ValueError as e:
+            error, code = str(e), 409
+    return HTMLResponse(
+        signoffpage.render(
+            list(CFG.printers),
+            _signoff_results(),
+            SIGNOFF["run"],
+            csrf=stage.csrf_token(CFG.api_token) if operator else None,
+            token=request.query_params.get("token"),
+            inbox_count=await _inbox_count(request),
+            message=message,
+            error=error,
+        ),
+        status_code=code,
+    )
+
+
+async def signoff_report(request: Request) -> Response:
+    """`/signoff/report`: the rows left per printer and the sign-off table, as Markdown to save or paste."""
+    results = _signoff_results()
+    return Response(
+        signoffpage.report(list(CFG.printers), results, validate.report(CFG, results)),
+        media_type="text/markdown",
+        headers={
+            "content-disposition": f'attachment; filename="signoff-{time.strftime("%Y%m%d")}.md"'
+        },
+    )
+
+
 async def ntfy_tap(request: Request) -> JSONResponse:
     """A button on an ntfy notification: a signed, one-time token for one prompt's action. It is refused when the
     signature or expiry is wrong, when it was used before, or when the prompt is no longer open; otherwise it is the
@@ -4178,7 +4338,7 @@ class TokenAuth:
         "/signin",
         "/signout",
     )
-    PAGES = ("/status", "/stage", "/spools", "/health", "/history")
+    PAGES = ("/status", "/stage", "/spools", "/health", "/history", "/signoff")
 
     def __init__(self, app: ASGIApp, token: str | None, password: str | None = None):
         self.app = app
@@ -4270,6 +4430,8 @@ app = Starlette(
         Route("/status", status_page),
         Route("/health", health_page),
         Route("/history", history_page, methods=["GET", "POST"]),
+        Route("/signoff", signoff_page, methods=["GET", "POST"]),
+        Route("/signoff/report", signoff_report),
         Route("/inbox", inbox_page, methods=["GET", "POST"]),
         Route("/queue", queue_page, methods=["POST"]),
         Route("/ntfy/tap", ntfy_tap, methods=["POST"]),

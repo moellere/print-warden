@@ -1,8 +1,9 @@
-"""The tab bar every page a person uses carries: Status, Inbox, Add a print, Spools, Health, and Spoolman's own UI.
+"""The tab bar every page a person uses carries: Status, History, Inbox, Add a print, Spools, Health, Sign-off, and
+Spoolman's own UI.
 Health is `/health`, the readable page; it links the raw `/healthz` JSON.
 
-The current page is marked. A page opened with `?token=` keeps it on the tabs that take the token (Status, Add a
-print, Spools, Health); the Inbox takes only the operator's sign-in. The Inbox tab appears only when
+The current page is marked. A page opened with `?token=` keeps it on the tabs that take the token (Status, History,
+Add a print, Spools, Health, Sign-off); the Inbox takes only the operator's sign-in. The Inbox tab appears only when
 sign-in is on, with the count of waiting prompts when the reader is signed in. `configure` is called once by the
 server with what it knows from the config, so the page renderers stay pure.
 """
@@ -20,7 +21,7 @@ nav.tabs a.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
 nav.tabs a.warn{border-color:var(--warn);color:var(--warn)}
 """
 
-_TOKEN_PAGES = ("status", "history", "stage", "spools", "health")
+_TOKEN_PAGES = ("status", "history", "stage", "spools", "health", "signoff")
 _SETTINGS: dict[str, object] = {"inbox": False, "spoolman": None}
 
 
@@ -41,6 +42,7 @@ def bar(current: str, token: str | None = None, inbox_count: int | None = None) 
         ("stage", "/stage", "Add a print"),
         ("spools", "/spools", "Spools"),
         ("health", "/health", "Health"),
+        ("signoff", "/signoff", "Sign-off"),
     ]
     out = []
     for key, path, label in tabs:
