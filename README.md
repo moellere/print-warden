@@ -244,11 +244,11 @@ frames into `timelapse.mp4`, and sends the completion alert with actual vs. esti
 A frame is taken at each layer: from Klipper's `current_layer` when the G-code sets it (`SET_PRINT_STATS_INFO`), or
 else from Z, where a layer is a height held for 1.5 s (Z-hops and travels are not) and the count restarts after the
 start macro (probing high, purging, lifting). The video runs about 10 s whatever the layer count (a short print plays its frames slower, down to 2 a second; a long
-one stays at 30 and runs longer), is encoded at 30 fps for any player, and holds the finished part for 2 s at the end.
-On every Moonraker (re)connect, jobs whose outcome happened while the warden was away are settled from Moonraker's
-print history. If the frames come out wrong (fewer than half the slicer's layers, every frame the same
+one stays at 30 and runs longer), is encoded at 30 fps for any player, and holds the finished part for 2 s at the end. If the frames come out wrong (fewer than half the slicer's layers, every frame the same
 picture, or snapshots failing during the print) the completion alert says so, the job log and the event log keep it,
 and the Health page shows the last timelapse's frame count in amber.
+On every Moonraker (re)connect, jobs whose outcome happened while the warden was away are settled from Moonraker's
+print history.
 
 **Queue.** Staged jobs line up per printer (`queue`, `move_job`). The warden offers the next one (phone tap, or
 `auto_start`) when the printer is idle, its bed is not occupied and nothing is already waiting: right after
