@@ -241,6 +241,8 @@ register_spool / weigh_spool / swap_spool / retire_spool   # the spool inventory
 When a print ends the warden deducts the filament Klipper reports from the job's spool in Spoolman (set
 `track_spool_usage: false` on a printer whose Moonraker runs its own `[spoolman]` component), renders the per-layer
 frames into `timelapse.mp4`, and sends the completion alert with actual vs. estimated time, grams and the timelapse link.
+The video runs about 10 s whatever the layer count (a short print plays its frames slower, down to 2 a second; a long
+one stays at 30 and runs longer), is encoded at 30 fps for any player, and holds the finished part for 2 s at the end.
 On every Moonraker (re)connect, jobs whose outcome happened while the warden was away are settled from Moonraker's
 print history.
 

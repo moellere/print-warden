@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Timelapses of short prints were over almost at once (one frame per layer at a fixed 30 fps: a 21-layer print made
+  0.7 s). The frames now play at whatever rate gives about 10 s of video (2–30 frames a second), the video is encoded
+  at 30 fps, and the last frame is held for 2 s.
+
 ## 0.18.0
 
 Since 0.17.0: printer clocks and new releases on the Health page, cooling after a failure per printer, and moving a
