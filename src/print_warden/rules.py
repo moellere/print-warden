@@ -98,6 +98,13 @@ def watched_object(name: str) -> bool:
     )
 
 
+Z_RESTART_MM = 2.0
+"""A Z this far below the highest seen is not a Z-hop: the start macro has ended and the layer count restarts."""
+Z_SETTLE_S = 1.5
+"""How long a Z must hold to count as a layer rather than a Z-hop or a travel move."""
+FIRST_LAYERS_MAX_Z_MM = 1.5
+"""Counting layers from Z, the first-layer prompt waits until the nozzle is actually this close to the bed."""
+
 FINAL = {
     "complete": ("print_complete", "info"),
     "cancelled": ("print_cancelled", "warning"),
@@ -122,6 +129,10 @@ class RuleEngine:
         self.stall_alerted = False
         self.max_z: float = -1.0
         self.z_layer: int = 0
+        self.z_now: float = 0.0
+        self.z_last: float | None = None
+        """The Z being held, and since when: a layer is a Z held for `Z_SETTLE_S` (see `_layer_from_z`)."""
+        self.z_since = 0.0
         self.unreachable_since: float | None = None
         self.unreachable_alerted = False
         self.fan_since: dict[str, float] = {}
@@ -258,8 +269,9 @@ class RuleEngine:
             out.extend(self._fans(st, now))
             out.extend(self._runout(st))
             layer = (ps.get("info") or {}).get("current_layer")
-            if not isinstance(layer, int):
-                layer = self._layer_from_z(st)
+            from_z = not isinstance(layer, int)
+            if from_z:
+                layer = self._layer_from_z(st, now)
             if isinstance(layer, int) and layer != self.prev_layer:
                 out.append(
                     self._ev(
@@ -273,7 +285,13 @@ class RuleEngine:
                 )
                 self.prev_layer = layer
                 check = self.rules.first_layer_check
-                if check and check <= layer <= check + 2 and not self.first_layer_sent:
+                plausible = not from_z or self.z_now < FIRST_LAYERS_MAX_Z_MM
+                if (
+                    check
+                    and check <= layer <= check + 2
+                    and plausible
+                    and not self.first_layer_sent
+                ):
                     self.first_layer_sent = True
                     out.append(
                         self._ev(
@@ -369,21 +387,32 @@ class RuleEngine:
                 self.hot_alerted.discard(name)
         return out
 
-    def _layer_from_z(self, st: dict[str, Any]) -> int | None:
-        """Slicers that never emit SET_PRINT_STATS_INFO leave current_layer unset; count new Z maxima instead.
-        Z-hops go up and come back down, so only a Z that exceeds the previous maximum counts as a layer."""
+    def _layer_from_z(self, st: dict[str, Any], now: float) -> int | None:
+        """Slicers that never emit SET_PRINT_STATS_INFO leave current_layer unset; count layers from Z instead.
+        A layer is a settled Z, one held for `Z_SETTLE_S`: a Z-hop or a travel lasts well under a second, a layer
+        several seconds. A settled Z higher than the last is a new layer; one more than `Z_RESTART_MM` lower is the start macro
+        ending, so the count starts again (garagex4 probes at Z ~400, dips to -1, purges at 0.3 and lifts to 5 before
+        its first layer at 0.2); a smaller drop (after a hop, or the purge line) only becomes the new baseline."""
         pos = st.get("gcode_move", {}).get("gcode_position")
         if not pos or len(pos) < 3:
             return None
         z = float(pos[2])
-        if z > self.max_z + 0.02 and z < 500:
+        self.z_now = z
+        if self.z_last is None or abs(z - self.z_last) >= 0.005:
+            self.z_last, self.z_since = z, now
+        settled = now - self.z_since >= Z_SETTLE_S and z < 500
+        if settled and z != self.max_z:
+            if self.max_z < -0.5 or z > self.max_z + 0.02:
+                self.z_layer += 1
+            elif z < self.max_z - Z_RESTART_MM:
+                self.z_layer = 1
             self.max_z = z
-            self.z_layer += 1
         return self.z_layer or None
 
     def _reset_job(self) -> None:
         self.max_z = -1.0
         self.z_layer = 0
+        self.z_last = None
         self.heater_since.clear()
         self.heater_alerted.clear()
         self.heater_settled.clear()
