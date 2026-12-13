@@ -1,5 +1,23 @@
 # Changelog
 
+## Unreleased
+
+- **Sign-off from the browser** (Phase 55): a **Sign-off** tab (`/signoff`) shows the live-validation rows per
+  printer, the open ones with what they ask and their last result. Signed in as the operator you can run a row's
+  checks (with its setup first, if it has one; your initials sign it when they pass), sign a manual row or one whose
+  checks passed, mark a row n/a with a reason, and stage a test cube with or without its Start offer, without a
+  shell on the warden host. `/signoff/report` downloads the rows left and the sign-off table as Markdown. The token
+  reads the page but presses nothing.
+- **A broken timelapse is noticed** (Phase 56): after a print the frames are checked against the slicer's layer
+  count. Fewer than half (garagex4's 3 frames for 21 layers), every frame the same picture (a frozen camera), or
+  snapshots that failed during the print are named in the completion alert, noted on the job, logged as a
+  `timelapse_problem` warning, and shown on the Health page with the last timelapse's frame count. A print with
+  layers and a camera but no frames at all is reported too.
+- **Update a copied deploy folder in one step** (Phase 57): `./update.sh v<version>`, next to `compose.yml`,
+  downloads the release, replaces the source, keeps `printers.yaml`, `.env`, `data/`, `compose.override.yml` and any
+  `compose.yml` or `slicer/house-rules.json` you edited (the release's copy goes beside it as `.new`), then rebuilds.
+  It refuses a git clone. The Health page's update hint names it.
+
 ## 0.20.0
 
 Since 0.19.0: sign-off fixes from the garagex4 session. **Upgrade notes:** no config changes are needed.

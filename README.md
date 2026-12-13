@@ -244,7 +244,9 @@ frames into `timelapse.mp4`, and sends the completion alert with actual vs. esti
 A frame is taken at each layer: from Klipper's `current_layer` when the G-code sets it (`SET_PRINT_STATS_INFO`), or
 else from Z, where a layer is a height held for 1.5 s (Z-hops and travels are not) and the count restarts after the
 start macro (probing high, purging, lifting). The video runs about 10 s whatever the layer count (a short print plays its frames slower, down to 2 a second; a long
-one stays at 30 and runs longer), is encoded at 30 fps for any player, and holds the finished part for 2 s at the end.
+one stays at 30 and runs longer), is encoded at 30 fps for any player, and holds the finished part for 2 s at the end. If the frames come out wrong (fewer than half the slicer's layers, every frame the same
+picture, or snapshots failing during the print) the completion alert says so, the job log and the event log keep it,
+and the Health page shows the last timelapse's frame count in amber.
 On every Moonraker (re)connect, jobs whose outcome happened while the warden was away are settled from Moonraker's
 print history.
 
@@ -372,6 +374,10 @@ docker compose up -d --build             # Ubuntu 24.04 + OrcaSlicer 2.4.2 AppIm
 curl localhost:8710/healthz
 ```
 
+**Updating:** in a folder copied from a release, `./update.sh v<version>` downloads that release, keeps your
+`printers.yaml`, `.env`, `data/` and edited files, and rebuilds; in a git clone, check out the tag and rebuild. The
+Health page names the newest release and the command (`docs/operations.md`, Upgrade).
+
 **Try it without a printer:** `print-warden demo` runs the whole warden against two simulated printers, a
 simulated Home Assistant and a simulated slicer (no OrcaSlicer needed). The simulated printers come with cameras,
 history and a console.
@@ -397,6 +403,8 @@ After a deploy that changes behaviour, run the live-validation runbook (`docs/li
 - `validate sign <row|all> --printer P --na "<why>"` marks rows that do not apply to a printer;
 - `validate ready` prints what is left before 1.0, per printer, with the command for each row;
 - `validate report` prints the sign-off table;
+- the **Sign-off** tab (`/signoff`) does the same from a browser: run a row's checks, sign, mark n/a, stage a
+  cube, download the table (operator sign-in);
 - `validate session --printer P --by EM` walks every row in order from the phone (Go, Skip, Pass, Fail with a
   note) and writes the sign-off for the printer.
 
@@ -413,7 +421,7 @@ Access:
 | Route | Guard |
 |---|---|
 | `/mcp`, `/upload` | `PRINT_WARDEN_TOKEN` as `Authorization: Bearer …` or `?token=…` (open, with a startup warning, if unset) |
-| `/status`, `/stage`, `/spools` | the token, or the operator's sign-in (below) |
+| `/status`, `/history`, `/health`, `/signoff`, `/stage`, `/spools` | the token, or the operator's sign-in (below); their buttons take only the sign-in |
 | `/inbox` | the operator's sign-in only; off without `PRINT_WARDEN_OPERATOR_PASSWORD` |
 | `/obico/webhook` | `?secret=$OBICO_WEBHOOK_SECRET`; disabled if unset |
 | `/ha/action` | `?secret=$HA_ACTION_SECRET`; disabled if unset |
@@ -428,7 +436,7 @@ prompt with more, or one that asks for typed text, says "More choices in the inb
 a topic name nobody can guess on ntfy.sh, since job names travel in the message.
 
 **Signing in from a browser.** Set `PRINT_WARDEN_OPERATOR_PASSWORD` in `.env` and restart. Opening `/status`,
-`/stage`, `/spools` or `/inbox` without the token then asks for that password once per browser and keeps you signed
+`/stage`, `/spools`, `/signoff` or `/inbox` without the token then asks for that password once per browser and keeps you signed
 in for 30 days (an HttpOnly cookie; changing the password signs every browser out; five wrong tries lock sign-in for
 10 minutes). Never give this password to an MCP client: it is what tells the warden a person pressed the button.
 
@@ -464,7 +472,7 @@ not printing. It does what the phone's tap does: the bed is marked clear (a labe
 set up) and the next queued job is offered. Starts and cancels stay on the phone.
 
 Every page a person uses carries the same tabs: **Status**, **History**, **Inbox** (with the count of waiting prompts, when
-sign-in is on), **Add a print** (`/stage`), **Spools**, **Health** (`/health`) and, with `spoolman.url`
+sign-in is on), **Add a print** (`/stage`), **Spools**, **Health** (`/health`), **Sign-off** (`/signoff`) and, with `spoolman.url`
 set, **Spoolman ↗**, which opens Spoolman's own UI. A page opened with `?token=` keeps the token on the tabs that
 take it.
 

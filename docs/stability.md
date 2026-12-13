@@ -113,6 +113,7 @@ Names and argument names; `?` marks an optional argument. Result fields are only
 | `/status` | the status page |
 | `/health` | the health page (the facts of `/healthz`, for a person) |
 | `/history` | past prints with filters; label and reprint (POST, operator sign-in only) |
+| `/signoff` | the live-validation sign-off: run, sign, n/a, stage a test cube (POST, operator sign-in only); `/signoff/report` downloads the table |
 | `/inbox` | the prompts still waiting, with their buttons (operator sign-in only) |
 | `/queue` | the status page's queue controls: reorder, offer, skip, move to another printer (POST, operator sign-in only) |
 | `/ntfy/tap` | a button on an ntfy notification (POST, a signed one-time tap token) |
@@ -127,7 +128,7 @@ Names and argument names; `?` marks an optional argument. Result fields are only
 | `/files/snapshots`, `/files/timelapse`, `/files/jobs` | snapshots, timelapses and job artifacts |
 | `/.well-known/oauth-protected-resource` | RFC 9728 metadata, served to remote requests when `server.oauth` is set |
 
-The pages' HTML is internal; their URLs and the token rule are stable. `/status`, `/history`, `/health`, `/stage` and `/spools` take the API
+The pages' HTML is internal; their URLs and the token rule are stable. `/status`, `/history`, `/health`, `/signoff`, `/stage` and `/spools` take the API
 token or the operator's sign-in cookie; `/inbox` takes only the sign-in.
 
 With `server.oauth` set, a remote request (one for the public hostname, or one a reverse proxy forwarded) reaches

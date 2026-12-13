@@ -186,3 +186,29 @@ async def test_shutdown_with_mains_on_still_alerts(tmp_path, monkeypatch):
 async def test_shutdown_alerts_when_the_power_read_fails(tmp_path, monkeypatch):
     ev = await _shutdown_through(tmp_path, monkeypatch, httpx.ConnectError("down"))
     assert ev["severity"] == "critical" and ev["alert"]
+
+
+async def test_a_short_timelapse_is_named_in_the_completion_alert(tmp_path):
+    import json
+
+    from PIL import Image
+
+    cfg, p = _cfg(tmp_path)
+    jobs = JobStore(tmp_path / "jobs.db")
+    events = EventStore(tmp_path / "e.db")
+    w = PrinterWatcher(cfg, p, events, None, jobs, None)
+    j = jobs.create(printer="p", name="badge", layers=21)
+    frames = tmp_path / "timelapse" / "p" / "t1"
+    frames.mkdir(parents=True)
+    for i in range(3):
+        Image.new("RGB", (8, 8), (i * 80, 0, 0)).save(frames / f"L{i:05d}.jpg")
+    done = Event("p", "print_complete", "info", "badge done in 0h 40m")
+    await w._finish_timelapse(frames, j, done, failed=0)
+    assert "timelapse: 3 frame(s) for 21 layers" in done.message
+    assert any(e["kind"] == "timelapse_problem" for e in events.query())
+    assert any(
+        "3 frame(s) for 21 layers" in (e.get("note") or "")
+        for e in jobs.get(j["id"])["log"]
+    )
+    kept = json.loads(jobs.kv_get("timelapse:p"))
+    assert (kept["frames"], kept["layers"]) == (3, 21)

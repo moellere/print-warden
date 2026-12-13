@@ -580,3 +580,125 @@ def test_a_queued_job_moves_to_the_other_printer(op, clean_queues, monkeypatch):
         data={"csrf": csrf, "action": "move", "to": "nope", "job_id": new["id"]},
     )
     assert bad.status_code == 409
+
+
+@pytest.fixture
+def signoff_file():
+    path = server.CFG.storage_dir / "validation.json"
+    path.unlink(missing_ok=True)
+    server.SIGNOFF["run"] = None
+    yield path
+    path.unlink(missing_ok=True)
+    server.SIGNOFF["run"] = None
+
+
+def test_the_sign_off_page_reads_with_the_token_and_acts_signed_in(
+    op, signoff_file, monkeypatch
+):
+    page = op.get("/signoff?token=test-token").text
+    assert (
+        "Sign-off" in page and "row(s) left" in page and 'action="/signoff"' not in page
+    )
+    csrf = server.stage.csrf_token(server.CFG.api_token)
+    na = {
+        "csrf": csrf,
+        "action": "na",
+        "row": "28",
+        "printer": "testp",
+        "why": "LAN-only",
+    }
+    assert op.post("/signoff?token=test-token", data=na).status_code == 403
+    _sign_in(op)
+    r = op.post("/signoff", data=na)
+    assert r.status_code == 200 and "Row 28 on testp: n/a (LAN-only)" in r.text
+    sign = {"csrf": csrf, "action": "sign", "row": "14", "printer": "testp", "by": "EM"}
+    assert op.post("/signoff", data=sign).status_code == 200
+    r = op.post("/signoff", data=sign | {"row": "4"})
+    assert r.status_code == 409 and "run them to sign it" in r.text
+    results = server.validate.Results.load(signoff_file)
+    assert results.get(28, "testp")["why"] == "LAN-only"
+    assert results.get(14, "testp") | {"at": 0} == {
+        "at": 0,
+        "result": "signed",
+        "by": "EM",
+    }
+    assert results.get(4, "testp") is None
+    assert 'value="EM"' in op.get("/signoff").text  # the last initials are filled in
+    md = op.get("/signoff/report").text
+    assert "| 14 |" in md and "n/a (LAN-only)" in md
+
+    started = []
+    monkeypatch.setattr(server, "_signoff_start", lambda *a: started.append(a))
+    run = {
+        "csrf": csrf,
+        "action": "run",
+        "row": "4",
+        "printer": "testp",
+        "by": "EM",
+        "setup": "1",
+    }
+    assert op.post("/signoff", data=run).status_code == 200
+    assert (
+        op.post(
+            "/signoff",
+            data={"csrf": csrf, "action": "stage", "printer": "testp", "offer": "1"},
+        ).status_code
+        == 200
+    )
+    assert [a[1:] for a in started] == [
+        (4, "testp", True, "EM", False),
+        (None, "testp", False, None, True),
+    ]
+    server.SIGNOFF["run"] = {"what": "Row 4 on testp", "lines": [], "done": False}
+    r = op.post("/signoff", data=na | {"row": "29"})
+    assert r.status_code == 409 and "still running" in r.text
+
+
+class _Warden:
+    def __init__(self, **tools):
+        self.tools, self.calls, self.uploads = tools, [], {}
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *exc):
+        return None
+
+    async def call(self, tool, **args):
+        self.calls.append((tool, args))
+        res = self.tools[tool]
+        return res(**args) if callable(res) else res
+
+    async def upload(self, name, data):
+        self.uploads[name] = data
+
+
+async def test_a_sign_off_run_signs_a_passing_row_and_stages_a_cube(
+    signoff_file, monkeypatch
+):
+    job = {"id": "j9", "name": "validate_cube", "state": "printing",
+           "log": [{"note": "started by phone tap"}]}  # fmt: skip
+    w = _Warden(job_status=job, loaded_material={"material": "PLA"}, submit_job=job,
+                request_start={"notification_sent": True})  # fmt: skip
+    monkeypatch.setattr(server, "_signoff_warden", lambda: w)
+    results = server.validate.Results.load(signoff_file)
+    results.scratch(4, "testp")["job_id"] = "j9"
+    results.save()
+    assert (
+        await server._signoff_run("Row 4 on testp", 4, "testp", False, "EM", False) == 0
+    )
+    run = server.SIGNOFF["run"]
+    assert (
+        run["done"] and run["rc"] == 0 and any("signed EM" in ln for ln in run["lines"])
+    )
+    assert server.validate.Results.load(signoff_file).get(4, "testp")["by"] == "EM"
+    assert await server._signoff_run("cube", None, "testp", False, None, True) == 0
+    assert [c[0] for c in w.calls][-3:] == [
+        "loaded_material",
+        "submit_job",
+        "request_start",
+    ]
+    assert "Start offer sent" in server.SIGNOFF["run"]["lines"][-1]
+    assert (
+        server.validate.Results.load(signoff_file).get(4, "testp")["result"] == "signed"
+    )

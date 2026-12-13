@@ -653,3 +653,37 @@ Done when: a printer set to 30 s is cooled 30 s after an error.
 
 Done when: a job queued on one printer is printed on the other without resubmitting it.
 
+## Phase 55 — Sign-off from the browser ✅ (build)
+
+- ✅ A **Sign-off** tab (`/signoff`): per printer, the rows not yet signed, n/a or tied to an issue, each with what
+  it asks, its kind and last result; the settled rows folded away.
+- ✅ For a signed-in operator: run a row's checks in the warden (its setup first when ticked; the initials sign it
+  when they pass), sign a manual row or one whose checks passed, mark a row n/a with a reason, stage a test cube
+  with or without its Start offer. One run at a time; the page refreshes and shows its output.
+- ✅ `/signoff/report` downloads the rows left and the sign-off table as Markdown. Same `validation.json` as
+  `print-warden validate`; the API token reads the page and presses nothing.
+
+Done when: garagex4's open rows can be settled from a phone without a shell on the warden host.
+
+## Phase 56 — Notice a broken timelapse ✅ (build)
+
+- ✅ `timelapse.problems`: fewer frames than half the slicer's layers (from 10 layers up), every frame the same
+  picture, or layer snapshots that failed during the print.
+- ✅ Named in the completion alert ("timelapse: 3 frame(s) for 21 layers"), noted on the job, logged as a
+  `timelapse_problem` warning; a print with layers and a camera but no frames is checked too.
+- ✅ The Health page shows the last timelapse's frames per printer, amber with the reason when something is wrong.
+
+Done when: a print whose layer counting stops early (garagex4's 3 frames for 21 layers) says so in its completion
+alert.
+
+## Phase 57 — Update a copied deploy folder in one step ✅ (build)
+
+- ✅ `./update.sh v<version>` in a deploy folder that is a copy of the release files: downloads and unpacks the
+  release first (nothing changes if that fails), replaces `src/`, copies every other release file over its old copy,
+  and runs `docker compose up -d --build` (`--no-build` skips it). It refuses a git clone.
+- ✅ `printers.yaml`, `.env`, `data/` and `compose.override.yml` are never touched; an edited `compose.yml` or
+  `slicer/house-rules.json` is kept, with the release's copy as `<file>.new` (`.release-files` remembers what was
+  installed, so an unedited one follows the release).
+- ✅ The Health page's update hint for a source build names it.
+
+Done when: covomv moves to the next release with one command.

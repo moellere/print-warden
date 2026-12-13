@@ -109,6 +109,20 @@ def _printer(name: str, p: dict[str, Any], now: float) -> str:
         rows.append(
             _row("Cools after", f"{err:g} s (error) · {can:g} s (cancel)", "mute")
         )
+    tl = p.get("timelapse")
+    if tl:
+        layers = f" for {tl['layers']} layers" if tl.get("layers") else ""
+        rows.append(
+            _row(
+                "Last timelapse",
+                f"{_e(tl['frames'])} frame(s){_e(layers)}, {_e(_ago(now - float(tl['at'])))}"
+                + "".join(
+                    f'<br><span class="mute">{_e(w)}</span>'
+                    for w in tl.get("problems") or []
+                ),
+                "warn" if tl.get("problems") else "",
+            )
+        )
     if p.get("power_device"):
         rows.append(_row("Power device", _e(p["power_device"])))
     last = p.get("last_print")
