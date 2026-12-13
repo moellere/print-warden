@@ -1,6 +1,12 @@
 # Changelog
 
-## Unreleased
+## 0.21.0
+
+Since 0.20.0: sign-off from the browser, a check on every timelapse, and a one-step update for a copied deploy
+folder. **Upgrade notes:** no config changes are needed. `update.sh` ships with this release, so a folder that is a
+copy of the release files is brought to 0.21.0 the old way once (copy in the files, `docker compose up -d --build`);
+from then on `./update.sh v<version>` does it. The new **Sign-off** tab needs `PRINT_WARDEN_OPERATOR_PASSWORD` to
+act; without it the page only reads.
 
 - **Sign-off from the browser** (Phase 55): a **Sign-off** tab (`/signoff`) shows the live-validation rows per
   printer, the open ones with what they ask and their last result. Signed in as the operator you can run a row's
