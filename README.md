@@ -1,5 +1,7 @@
 # print-warden
 
+[![Listed on HardwareMCP](https://hardwaremcp.khanex.ai/badge.svg)](https://hardwaremcp.khanex.ai/servers/moellere-print-warden/)
+
 Print manager for the homelab's 3D printers so a Claude session can hand off everything after design.
 Slices with a headless OrcaSlicer (Artillery vendor presets + house rules), stages gcode on the printer,
 starts jobs only with the operator's permission, then watches: deterministic rules over Moonraker telemetry,
