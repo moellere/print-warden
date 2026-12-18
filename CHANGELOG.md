@@ -1,8 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.25.0
 
-**Upgrade notes:** no config changes are needed. `room_sensor` is a new optional printer key (a Home Assistant
+Since 0.24.0: a printer left down is raised daily, a restart offered when the room warms, and one Setup checklist. **Upgrade notes:** no config changes are needed. `room_sensor` is a new optional printer key (a Home Assistant
 temperature sensor); the Health page's new Setup card lists what else is worth adding. The weekly digest gains a
 "Klipper down" line.
 
