@@ -1,8 +1,9 @@
 # Changelog
 
-## Unreleased
+## 0.22.0
 
-**Upgrade notes:** no config changes are needed. To get print costs, give each spool a price (Spools tab, **Set a
+Since 0.21.0: quieter Klipper restarts, cold-room shutdowns with a Restart firmware button, and print costs that
+fill in. **Upgrade notes:** no config changes are needed. To get print costs, give each spool a price (Spools tab, **Set a
 spool's price**); to get kWh without a plug sensor, set `print_w` (and optionally `idle_w`) on the printer.
 
 - **A Klipper restart is not an alert** (Phase 58): Klipper disconnecting from Moonraker on an idle printer is logged
