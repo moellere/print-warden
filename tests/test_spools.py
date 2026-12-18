@@ -224,6 +224,23 @@ async def test_register_weigh_swap_retire(sm, clean_queues, monkeypatch):  # noq
         await server.weigh_spool("S1", 900, "x")
 
 
+async def test_a_spool_without_a_price_is_named_until_priced(sm):
+    from print_warden import spools as spools_mod
+
+    await server.register_spool("elegoo", "pla", "black", "x", price=19.99)
+    await server.register_spool("elegoo", "petg", "blue", "x")
+    stock = await sm.spools()
+    assert spools_mod.unpriced(stock) == ["S2"]
+    assert (await server.upkeep_report())["unpriced"] == ["S2"]
+    # a spool with no initial weight takes its filament's net weight to spread the price over
+    sm.raw[2].pop("initial_weight", None)
+    r = await server.price_spool("S2", 25.0, "Enoch in chat")
+    assert r["spool"]["price_per_g"] == pytest.approx(0.025)
+    assert spools_mod.unpriced(await sm.spools()) == []
+    with pytest.raises(ValueError, match="above 0"):
+        await server.price_spool("S1", 0, "x")
+
+
 async def test_weigh_reminder_and_phone_reply(sm, monkeypatch):
     import dataclasses
 
@@ -290,4 +307,11 @@ def test_spools_page(sm, client):  # noqa: F811
         data={"csrf": csrf, "spool": "S1", "gross_g": "800"},
     )
     assert oops.status_code == 400 and "no empty-spool weight" in oops.text
+    assert "no price" in ok.text
+    priced = client.post(
+        "/spools/price?token=test-token",
+        data={"csrf": csrf, "spool": "S1", "price": "22.50"},
+    )
+    assert priced.status_code == 200 and "S1 priced 22.50" in priced.text
+    assert sm.raw[1]["price"] == 22.5 and "no price" not in priced.text
     assert client.get("/spools").status_code == 401

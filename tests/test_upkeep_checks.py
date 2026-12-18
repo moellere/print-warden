@@ -110,3 +110,12 @@ def test_health_shows_the_last_timelapse():
         now=datetime.fromtimestamp(1060).astimezone(),
     )
     assert "Last timelapse" in page and "3 frame(s) for 21 layers, 60 s ago" in page
+
+
+def test_health_names_spools_without_a_price():
+    data = {"ok": True, "printers": {}}
+    page = healthpage.render(
+        data, {"checks": {}, "version": "x", "unpriced": ["S2", "S6"]}
+    )
+    assert "S2, S6: no price, so prints on them have no cost" in page
+    assert "Spool prices" not in healthpage.render(data, {"checks": {}, "version": "x"})

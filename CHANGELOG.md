@@ -1,5 +1,23 @@
 # Changelog
 
+## Unreleased
+
+**Upgrade notes:** no config changes are needed. To get print costs, give each spool a price (Spools tab, **Set a
+spool's price**); to get kWh without a plug sensor, set `print_w` (and optionally `idle_w`) on the printer.
+
+- **A Klipper restart is not an alert** (Phase 58): Klipper disconnecting from Moonraker on an idle printer is logged
+  at info and alerts (critical) only if Klipper is not ready again within 60 s. During a print it alerts at once, as
+  before. An e-stop followed by FIRMWARE_RESTART now sends one alert, the shutdown, instead of three.
+- **Cold rooms and a Restart firmware button** (Phase 59): a thermistor reading just under a heater's `min_temp` on
+  an idle printer (within 10 °C) is classified `cold_room`, a warning with the fix (lower `min_temp` or warm the
+  room), not a critical wiring fault. A shutdown with nothing printing carries a **Restart firmware** button, which
+  sends FIRMWARE_RESTART only while Klipper is still shut down and no job is printing; the notification is withdrawn
+  once Klipper is ready. No MCP tool can restart the firmware.
+- **Costs that fill in** (Phase 60): spools with no price are named on the Health page and in the weekly digest and
+  marked **no price** on the Spools tab, which gains a **Set a spool's price** form (`price_spool` from chat). A
+  printer's `print_w` / `idle_w` give an estimated kWh and energy cost per print when there is no `power_entity`,
+  labelled as an estimate in History (`energy_estimated` on the job); a real sensor always wins.
+
 ## 0.21.0
 
 Since 0.20.0: sign-off from the browser, a check on every timelapse, and a one-step update for a copied deploy

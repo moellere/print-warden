@@ -480,6 +480,8 @@ class PrinterWatcher:
         fields: dict[str, Any] = {}
         if duration_s:
             fields["print_duration_s"] = float(duration_s)
+            if self.meter is None and self.p.print_w is not None:
+                fields.update(await self._estimate_energy(job, float(duration_s)))
         if used_mm is None:
             if fields:
                 self.jobs.note(job["id"], f"printed {duration_s:.0f} s", **fields)
@@ -502,6 +504,21 @@ class PrinterWatcher:
         if spool and grams is not None and spool.get("price_per_g"):
             fields["cost"] = round(grams * spool["price_per_g"], 2)
         self.jobs.note(job["id"], note, **fields)
+
+    async def _estimate_energy(
+        self, job: dict[str, Any], duration_s: float
+    ) -> dict[str, Any]:
+        """Estimated energy fields from the printer's rated draw, for a printer with no power sensor."""
+        assert self.p.print_w is not None
+        start, end = job.get("started_at"), job.get("finished_at") or time.time()
+        kwh = energy.estimate(
+            duration_s, end - start if start else None, self.p.print_w, self.p.idle_w
+        )
+        out: dict[str, Any] = {"energy_kwh": round(kwh, 4), "energy_estimated": 1}
+        price = await self._price()
+        if price is not None:
+            out["energy_cost"] = round(kwh * price, 3)
+        return out
 
     async def _finish_timelapse(
         self,

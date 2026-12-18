@@ -156,6 +156,15 @@ def _services(s: dict[str, Any]) -> str:
     for name, (ok, detail) in s.get("checks", {}).items():
         cls = "ok" if ok is True else ("bad" if ok is False else "mute")
         rows.append(_row(name, _e(detail), cls))
+    if s.get("unpriced"):
+        rows.append(
+            _row(
+                "Spool prices",
+                f"{_e(', '.join(s['unpriced']))}: no price, so prints on them have no cost. "
+                "Set one on the Spools tab.",
+                "warn",
+            )
+        )
     disk = s.get("free_gb")
     if disk is not None:
         rows.append(

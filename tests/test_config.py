@@ -39,3 +39,18 @@ def test_digest_config(tmp_path):
         config.load(p)
     p.write_text("printers: {}\n")
     assert config.load(p).digest is None
+
+
+def test_rated_watts(tmp_path):
+    from print_warden import config
+
+    p = tmp_path / "c.yaml"
+    p.write_text(
+        "printers: {x: {moonraker: 'http://h', cameras: {}, print_w: 120, idle_w: 60}}\n"
+    )
+    x = config.load(p).printers["x"]
+    assert (x.print_w, x.idle_w) == (120.0, 60.0)
+    assert config.unknown_keys({"printers": {"x": {"print_w": 1, "idle_w": 1}}}) == []
+    p.write_text("printers: {x: {moonraker: 'http://h', cameras: {}, print_w: -5}}\n")
+    with pytest.raises(ValueError, match="print_w"):
+        config.load(p)

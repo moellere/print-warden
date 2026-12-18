@@ -116,6 +116,7 @@ answers in chat. Every number comes from rows the warden already keeps; fault te
 - `swap_spool(printer, spool, swapped_by, outgoing_gross_g)`: weighs the outgoing spool when given, makes the new one
   active (and its Spoolman location the printer), says whether it suits the queue (material, grams) and whether it
   is due for drying, and offers the queue again.
+- `price_spool(spool, price, priced_by)`: what the spool cost, so its prints get a filament cost.
 - `retire_spool(spool, retired_by)`: archives an empty spool and unloads it.
 - `upkeep.weigh_every_days`: a loaded spool not weighed (or opened) that long gets a phone prompt; type the scale
   reading into its reply.
@@ -160,6 +161,15 @@ end; a power sensor (W, kW) is sampled every 30 s and integrated, and a gap over
 counts nothing. The price is `energy.price_per_kwh`, or the mean of `energy.price_entity` (default: the cheap-power
 entity) at start and end. `printer_stats` adds kWh and energy cost per month and, per printer, mean draw while
 printing and mean heat-up; `print-warden check` confirms each power entity reports a unit it can use.
+Without a sensor, a printer's rated `print_w` (watts while printing) and optional `idle_w` (heating and waiting,
+start to finish outside the print time) give an **estimated** kWh and energy cost per print, marked
+`energy_estimated` and shown as `~0.42 kWh (estimate)` in History; a `power_entity` always wins, and estimates stay
+out of the measured mean draw.
+
+**Filament cost** is a print's grams times its spool's price over the spool's net weight (Spoolman's spool price,
+else its filament's list price). A spool with neither leaves its prints without a cost: the Spools tab marks it
+**no price** and has a **Set a spool's price** form (`price_spool(spool, price, priced_by)` from chat), and the
+Health page and the weekly digest name the spools still unpriced. A price applies from the next print on.
 
 Klipper knows a print completed, not whether it is any good. After every print the phone gets the end photo with
 **Good** / **Failed** (a cancelled or errored print goes straight to the reasons): adhesion, spaghetti, layer shift,
@@ -245,7 +255,7 @@ request_start(job_id)       # phone notification with Start / Skip buttons (the 
 waive_blockers(job_id, authorized_by="the operator said: print it anyway")
 start_print(job_id, authorized_by="the operator said: go ahead and print it")   # chat path
 list_spools() / set_active_spool("garagex4", 2)   # Spoolman owns spools; the warden records which one is loaded
-register_spool / weigh_spool / swap_spool / retire_spool   # the spool inventory, also on /spools
+register_spool / weigh_spool / swap_spool / price_spool / retire_spool   # the spool inventory, also on /spools
 ```
 
 When a print ends the warden deducts the filament Klipper reports from the job's spool in Spoolman (set

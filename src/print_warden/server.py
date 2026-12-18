@@ -1503,6 +1503,7 @@ def print_history(
         "license",
         "energy_kwh",
         "energy_cost",
+        "energy_estimated",
     )
     wanted = (state,) if state else ("printing", "done", "failed")
     return [{k: j.get(k) for k in keep} for j in reversed(rows) if j["state"] in wanted]
@@ -2349,6 +2350,36 @@ async def swap_spool(
 
 
 @mcp.tool()
+async def price_spool(spool: str, price: float, priced_by: str) -> dict[str, Any]:
+    """Set what a spool cost, so prints on it get a filament cost (grams × price over the spool's net weight). The
+    cost is set from the next print on; finished prints keep theirs."""
+    if price <= 0:
+        raise ValueError("price must be above 0")
+    sm = _spoolman()
+    sid = spools.parse_code(spool)
+    fields: dict[str, Any] = {"price": price}
+    raw = await sm.raw_spool(sid)
+    if not raw.get("initial_weight"):
+        net = (raw.get("filament") or {}).get("weight")
+        if not net:
+            raise ValueError(
+                f"{spools.code(sid)} has no net weight in Spoolman to spread the price over"
+            )
+        fields["initial_weight"] = net
+    summary = await sm.update_spool(sid, fields)
+    STORE.add(
+        Event(
+            _printer_of(sid) or "warden",
+            "spool_priced",
+            "info",
+            f"{spools.code(sid)} priced {price:.2f} ({priced_by})",
+            alert=False,
+        )
+    )
+    return {"code": spools.code(sid), "price": price, "spool": summary}
+
+
+@mcp.tool()
 async def retire_spool(spool: str, retired_by: str) -> dict[str, Any]:
     """Archive an empty spool in Spoolman (it leaves stock and reorder counts) and unload it from any printer."""
     sm = _spoolman()
@@ -2711,6 +2742,7 @@ async def _services() -> dict[str, Any]:
     if _SERVICES["data"] and time.time() - _SERVICES["at"] < SERVICES_CACHE_S:
         return dict(_SERVICES["data"])
     checks: dict[str, tuple[bool | None, str]] = {}
+    unpriced: list[str] = []
     if HA:
         try:
             r = await HA._c.get("/api/", timeout=3)
@@ -2730,6 +2762,8 @@ async def _services() -> dict[str, Any]:
                 r.status_code == 200,
                 "reachable" if r.status_code == 200 else f"HTTP {r.status_code}",
             )
+            if r.status_code == 200:
+                unpriced = spools.unpriced(await _spoolman().spools())
         except httpx.HTTPError as e:
             checks["Spoolman"] = (False, str(e) or type(e).__name__)
     else:
@@ -2758,6 +2792,7 @@ async def _services() -> dict[str, Any]:
     data = {
         "checks": checks,
         "free_gb": free,
+        "unpriced": unpriced,
         "version": __version__,
         "skew": skew,
         "latest": latest,
@@ -3598,6 +3633,11 @@ async def spools_page(request: Request) -> HTMLResponse:
                 message = f"{r['active_spool']['code']} is on {r['printer']}." + (
                     " " + "; ".join(r["warnings"]) + "." if r["warnings"] else ""
                 )
+            elif action == "price":
+                r = await price_spool(f["spool"], float(f["price"]), who)
+                message = (
+                    f"{r['code']} priced {r['price']:.2f}; its next prints get a cost."
+                )
             elif action == "retire":
                 r = await retire_spool(f["spool"], who)
                 message = f"{r['code']} retired."
@@ -3918,6 +3958,7 @@ async def upkeep_report(now: float | None = None) -> dict[str, Any]:
         "weigh": [],
         "forecast": [],
         "dry_boxes": [],
+        "unpriced": [],
     }
     if HA and CFG.upkeep.dry_boxes:
         readings = []
@@ -3931,6 +3972,7 @@ async def upkeep_report(now: float | None = None) -> dict[str, Any]:
     if SPOOLMAN:
         try:
             stock = await SPOOLMAN.spools()
+            out["unpriced"] = spools.unpriced(stock)
             queued = JOBS.list(None, 500, upkeep.QUEUED)
             out["reorder"] = upkeep.reorder(stock, queued, CFG.upkeep.reorder_below_g)
             have: dict[str, float] = {}

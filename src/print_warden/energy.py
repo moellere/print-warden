@@ -6,6 +6,10 @@ trapezoid). The reading when the first layer begins splits off the heat-up (bed,
 state lives in the job store's kv table, so a warden restart mid-print keeps what was measured so far (a power sensor
 loses the gap).
 
+A printer with no `power_entity` but a rated `print_w` (and, optionally, `idle_w`) gets an estimate instead
+(`estimate`): watts times the print time, plus the idle draw over the rest of start to finish. The job is marked
+`energy_estimated`, shown as an estimate, and left out of the measured mean draw. A sensor always wins.
+
 Cost is energy times a price: `energy.price_per_kwh`, or the mean of a price entity at start and end
 (`energy.price_entity`, which defaults to `policy.cheap_power.entity`).
 """
@@ -146,11 +150,24 @@ class Meter:
         return out
 
 
+def estimate(
+    print_s: float, wall_s: float | None, print_w: float, idle_w: float | None
+) -> float:
+    """kWh from the printer's rated draw: `print_w` over the print time, `idle_w` over the rest of start to finish
+    (heat-up, probing, waiting), when known."""
+    idle_s = max(0.0, (wall_s or 0.0) - print_s)
+    return (print_w * print_s + (idle_w or 0.0) * idle_s) / 3_600_000
+
+
 def average_kw(jobs: list[dict[str, Any]]) -> float | None:
-    """Mean draw while printing, from metered finished jobs (kWh over hours printed)."""
+    """Mean draw while printing, from metered finished jobs (kWh over hours printed); estimates are left out."""
     kwh = hours = 0.0
     for j in jobs:
-        if j.get("energy_kwh") and j.get("print_duration_s"):
+        if (
+            j.get("energy_kwh")
+            and j.get("print_duration_s")
+            and not j.get("energy_estimated")
+        ):
             kwh += float(j["energy_kwh"])
             hours += float(j["print_duration_s"]) / 3600
     return kwh / hours if hours else None

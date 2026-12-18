@@ -707,3 +707,17 @@ Done when: wyolax1's next cold shutdown reads as a cold room and one tap brings 
 
 Done when: an e-stop followed by FIRMWARE_RESTART sends one alert (the shutdown), not three.
 
+## Phase 60 — Costs that fill in ✅ (build)
+
+Every print on record had `cost` and `energy_kwh` null: none of the five spools in Spoolman has a price, and no
+printer has a `power_entity`.
+
+- ✅ Spools with no price (`spools.unpriced`) are named on the Health page (Warden card), in `upkeep_report` and in
+  the weekly digest; the Spools tab marks each **no price** and has a **Set a spool's price** form, also
+  `price_spool(spool, price, priced_by)`. A spool without a net weight takes its filament's.
+- ✅ Per-printer `print_w` and optional `idle_w`: with no `power_entity`, each print gets an estimated kWh (watts ×
+  print time, idle watts × the rest of start to finish) and energy cost, marked `energy_estimated`, shown as an
+  estimate in History and left out of the measured mean draw. A sensor always wins.
+
+Done when: the next garagex4 print shows a cost and an estimated kWh (needs S6's price and garagex4's `print_w` set).
+

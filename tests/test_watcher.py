@@ -149,6 +149,30 @@ async def test_outcome_records_duration_grams_and_cost(tmp_path):
     assert got["cost"] == pytest.approx(0.2)
 
 
+async def test_a_printer_without_a_sensor_gets_an_estimated_kwh(tmp_path):
+    import dataclasses
+
+    cfg, p = _cfg(tmp_path)
+    p = dataclasses.replace(p, print_w=120.0, idle_w=60.0)
+    cfg = dataclasses.replace(
+        cfg, printers={"p": p}, energy=config.Energy(price_per_kwh=0.3)
+    )
+    jobs = JobStore(tmp_path / "jobs.db")
+    w = PrinterWatcher(cfg, p, EventStore(tmp_path / "e.db"), None, jobs, None)
+    j = jobs.create(printer="p", name="part")
+    await w.settle_spool(
+        {**j, "started_at": 1000.0, "finished_at": 5500.0}, None, 3600.0
+    )
+    got = jobs.get(j["id"])
+    assert got["energy_kwh"] == pytest.approx(0.135) and got["energy_estimated"]
+    assert got["energy_cost"] == pytest.approx(0.0405, abs=1e-3)
+    # without print_w nothing is guessed
+    w.p = dataclasses.replace(p, print_w=None)
+    k = jobs.create(printer="p", name="other")
+    await w.settle_spool(k, None, 3600.0)
+    assert jobs.get(k["id"])["energy_kwh"] is None
+
+
 async def _shutdown_through(tmp_path, monkeypatch, power_state):
     import dataclasses
 

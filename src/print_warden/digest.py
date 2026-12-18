@@ -2,8 +2,8 @@
 
 Counted: finished prints (done and failed; a human's label wins over how the job ended), the commonest failure
 reasons, print hours, grams, filament cost, kWh and energy cost, per printer and in all. Fault tests are left out.
-Due: maintenance past its interval, spools to dry, spools to weigh, materials to reorder and materials the run-out
-forecast gives under `RUNS_OUT_DAYS`. Nothing here is generated; the same rows give the same digest.
+Due: maintenance past its interval, spools to dry, spools to weigh, materials to reorder, materials the run-out
+forecast gives under `RUNS_OUT_DAYS` and spools with no price (their prints have no cost). Nothing here is generated; the same rows give the same digest.
 
 `digest: {day: sunday, at: "18:00"}` sends it once a week, at the first hourly pass after that local time. While
 nobody is home (away mode) it waits and is sent on return.
@@ -101,6 +101,7 @@ def summary(
                 for f in upkeep.get("forecast") or []
                 if f.get("days_left") is not None and f["days_left"] < RUNS_OUT_DAYS
             ],
+            "price": list(upkeep.get("unpriced") or []),
         },
     }
 
@@ -132,6 +133,7 @@ def message(d: dict[str, Any]) -> tuple[str, str]:
         "weigh": "Weigh",
         "reorder": "Reorder",
         "running_out": "Running out",
+        "price": "No price (prints on these have no cost)",
     }
     due = [f"{labels[k]}: {', '.join(v)}." for k, v in d["due"].items() if v]
     parts.append(" ".join(due) if due else "Nothing due.")
