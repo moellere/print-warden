@@ -145,7 +145,9 @@ finished or failed, each printer's bed and queue) and offers whatever waited.
 
 `alerts.quiet_hours` mutes info and warning alerts and the first-layer prompt, as does `alerts.quiet_entity` while
 that Home Assistant entity is in `alerts.quiet_states` (default `["on"]`; an unreadable entity never mutes); critical alerts and
-Obico pauses always go out. `alerts.cooldown_s` (default 300) spaces repeats of the same alert.
+Obico pauses always go out. `alerts.cooldown_s` (default 300) spaces repeats of the same alert. Obico's own
+**PrintCancelled** and **PrintPaused** notices wait 5 s and are logged, not sent, when the warden has already alerted
+on the same print (an error, a cancel, a shutdown, a pause); Obico's failure detection always alerts.
 
 ## History and Home Assistant
 
@@ -268,7 +270,7 @@ one stays at 30 and runs longer), is encoded at 30 fps for any player, and holds
 picture, or snapshots failing during the print) the completion alert says so, the job log and the event log keep it,
 and the Health page shows the last timelapse's frame count in amber.
 On every Moonraker (re)connect, jobs whose outcome happened while the warden was away are settled from Moonraker's
-print history.
+print history, with one alert per printer naming them all ("While the warden was away: …").
 
 **Queue.** Staged jobs line up per printer (`queue`, `move_job`). The warden offers the next one (phone tap, or
 `auto_start`) when the printer is idle, its bed is not occupied and nothing is already waiting: right after

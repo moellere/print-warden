@@ -721,3 +721,14 @@ printer has a `power_entity`.
 
 Done when: the next garagex4 print shows a cost and an estimated kWh (needs S6's price and garagex4's `print_w` set).
 
+## Phase 61 — One alert per failure ✅ (build)
+
+- ✅ Obico's `PrintCancelled` and `PrintPaused` notices wait `ECHO_WAIT_S` (5 s) for the warden's own event about the
+  same print (error, cancel, shutdown, cancel tap, pause, within 2 minutes) and are then logged, not sent, marked
+  "already reported as …". Obico's failure detection still always alerts. garagex4's fault test on 12/05 sent two
+  critical alerts a second apart, one from each.
+- ✅ Jobs settled from Moonraker history after a warden restart are logged one by one and alerted once per printer
+  (`jobs_reconciled`, a warning if any failed).
+
+Done when: a fault test sends one alert, not two.
+
