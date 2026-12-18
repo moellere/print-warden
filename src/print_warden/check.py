@@ -22,7 +22,7 @@ import aiomqtt
 import httpx
 import yaml
 
-from . import config, energy, sim
+from . import config, energy, sim, upkeep
 from .slicer import flatten, search_dirs
 
 OK, WARN, FAIL = "ok", "warn", "fail"
@@ -306,7 +306,31 @@ async def _spoolman(c: httpx.AsyncClient, cfg: config.Config) -> list[Result]:
         r.raise_for_status()
     except httpx.HTTPError as e:
         return [Result(FAIL, "spoolman", f"{cfg.spoolman_url}: {_why(e)}")]
-    return [Result(OK, "spoolman", cfg.spoolman_url)]
+    out = [Result(OK, "spoolman", cfg.spoolman_url)]
+    if not cfg.upkeep.weigh_every_days:
+        out.append(
+            Result(
+                WARN,
+                "spoolman",
+                "upkeep.weigh_every_days unset: no weigh-in reminders, so drift in the counted grams goes unnoticed",
+            )
+        )
+    return out
+
+
+def _upkeep(p: config.Printer) -> list[Result]:
+    if p.maintenance:
+        return [
+            Result(OK, f"{p.name} upkeep", f"maintenance: {', '.join(p.maintenance)}")
+        ]
+    return [
+        Result(
+            WARN,
+            f"{p.name} upkeep",
+            f"no maintenance block, so no reminders; a start, under printers.{p.name}: "
+            + upkeep.starter_block(),
+        )
+    ]
 
 
 async def _sites(
@@ -371,6 +395,7 @@ async def run(
         for p in cfg.printers.values():
             results += _profiles(cfg, p)
             results += await _printer(c, p)
+            results += _upkeep(p)
         results += _snapshot(cfg)
         results += await _home_assistant(ha_c, cfg)
         results += await _spoolman(c, cfg)

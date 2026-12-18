@@ -732,3 +732,16 @@ Done when: the next garagex4 print shows a cost and an estimated kWh (needs S6's
 
 Done when: a fault test sends one alert, not two.
 
+## Phase 62 — Upkeep that is switched on ✅ (build)
+
+Neither printer had a `maintenance` block and `upkeep.weigh_every_days` was unset, so `upkeep_status` was empty and
+no reminder could fire.
+
+- ✅ `print-warden check` warns per printer with no maintenance items and prints `upkeep.starter_block()` (nozzle
+  300 h, lubrication 200 h, belts 90 d) to paste; it never writes printers.yaml. It warns when Spoolman is set and
+  `upkeep.weigh_every_days` is not.
+- ✅ The Health page's Maintenance row says "none set up"; `upkeep_report` gains `not_set_up` and the weekly digest
+  lists it under "Not set up (no reminders)". `/healthz` is unchanged.
+
+Done when: garagex4 has a maintenance block and its first item shows hours since it was last done.
+

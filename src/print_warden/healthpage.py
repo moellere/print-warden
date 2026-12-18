@@ -88,13 +88,22 @@ def _printer(name: str, p: dict[str, Any], now: float) -> str:
             )
         )
     due = p.get("maintenance_due") or []
-    rows.append(
-        _row(
-            "Maintenance",
-            _e(", ".join(due)) if due else "nothing due",
-            "warn" if due else "",
+    if p.get("maintenance_items") == 0:
+        rows.append(
+            _row(
+                "Maintenance",
+                "none set up, so no reminders: <code>print-warden check</code> prints a starter block",
+                "warn",
+            )
         )
-    )
+    else:
+        rows.append(
+            _row(
+                "Maintenance",
+                _e(", ".join(due)) if due else "nothing due",
+                "warn" if due else "",
+            )
+        )
     cooled = p.get("cooled_by")
     if cooled:
         after = "an error" if cooled.get("kind") == "print_error" else "a cancel"

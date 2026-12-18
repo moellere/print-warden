@@ -196,7 +196,10 @@ Upkeep runs hourly and sends each finding to the phone at most once a day, outsi
 - **Maintenance:** per printer, `maintenance: {nozzle: {every_hours: 300}, belts: {every_days: 90}}`. Hours are the
   print time since the item was last done. **Done** resets it, as does `record_maintenance_done` from chat. Each item
   is a `sensor.print_warden_<printer>_maint_<item>` showing the share of its interval used. A new item starts
-  counting when it is first seen.
+  counting when it is first seen. A printer with no `maintenance` block gets no reminders: `print-warden check` warns
+  and prints a starter block to paste (nozzle 300 h, lubrication 200 h, belts 90 d), and the Health page and the
+  weekly digest say it is not set up. The same goes for weigh-ins: with Spoolman and no `upkeep.weigh_every_days`,
+  check and the digest name it.
 
 `upkeep_status` shows all three.
 

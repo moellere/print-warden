@@ -68,7 +68,7 @@ def test_summary_counts_the_week_and_what_is_due():
     assert (d["hours"], d["grams"], d["kwh"]) == (2.0, 45, 0.3)
     assert d["due"] == {
         "maintenance": ["a nozzle"], "drying": ["a: TPU"], "weigh": ["b: S12"], "reorder": ["PETG"],
-        "running_out": ["PLA (~10 d)"], "price": ["S2", "S6"],
+        "running_out": ["PLA (~10 d)"], "price": ["S2", "S6"], "setup": [],
     }  # fmt: skip
     title, msg = digest.message(d)
     assert title == "Week in prints"
@@ -90,4 +90,11 @@ def test_status_page_shows_the_week():
         "This week" in html
         and "1 print(s), 1 failed" in html
         and "move out of range ×1" in html
+    )
+
+
+def test_the_digest_names_upkeep_that_is_not_set_up():
+    d = digest.summary([], {"not_set_up": ["x4 maintenance"]}, time.time())
+    assert digest.message(d)[1] == (
+        "No prints finished this week. Not set up (no reminders): x4 maintenance."
     )
