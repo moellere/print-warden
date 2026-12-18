@@ -102,6 +102,7 @@ Names and argument names; `?` marks an optional argument. Result fields are only
 | `swap_spool` | `printer`, `spool`, `swapped_by`, `outgoing_gross_g?` |
 | `upkeep_status` | — |
 | `waive_blockers` | `job_id`, `authorized_by` |
+| `warden_version` | — |
 | `weekly_digest` | — |
 | `weigh_spool` | `spool`, `gross_g`, `weighed_by`, `empty_g?` |
 

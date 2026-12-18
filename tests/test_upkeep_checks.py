@@ -27,7 +27,15 @@ async def test_the_release_check_caches_and_compares(monkeypatch):
 
     def handler(req):
         calls.append(str(req.url))
-        return httpx.Response(200, json={"tag_name": "v0.18.0"})
+        return httpx.Response(
+            200,
+            json=[
+                {"name": "v0.9.0"},
+                {"name": "v0.18.0"},
+                {"name": "v0.17.2"},
+                {"name": "nightly"},
+            ],
+        )
 
     monkeypatch.setattr(upkeep_checks, "_RELEASE", {"at": 0.0, "tag": None})
     c = httpx.AsyncClient(transport=httpx.MockTransport(handler))
@@ -35,7 +43,7 @@ async def test_the_release_check_caches_and_compares(monkeypatch):
     assert (
         await upkeep_checks.latest_release(c, now=2000) == "v0.18.0" and len(calls) == 1
     )
-    assert calls[0] == upkeep_checks.RELEASES_URL
+    assert calls[0] == upkeep_checks.TAGS_URL
     assert upkeep_checks.newer("v0.18.0", "0.17.0") and not upkeep_checks.newer(
         "v0.17.0", "0.17.0"
     )
@@ -132,3 +140,14 @@ def test_health_says_when_no_maintenance_is_set_up():
     assert "none set up, so no reminders" in page
     data["printers"]["x4"]["maintenance_items"] = 2
     assert "nothing due" in healthpage.render(data, {"checks": {}, "version": "x"})
+
+
+def test_how_far_behind():
+    assert upkeep_checks.minors_behind("v0.23.0", "0.21.0") == 2
+    assert upkeep_checks.minors_behind("v0.23.1", "0.23.0") == 0
+    assert upkeep_checks.minors_behind("v0.22.0", "0.23.0") == 0
+    assert upkeep_checks.minors_behind("v1.0.0", "0.23.0") == 100
+    assert upkeep_checks.minors_behind(None, "0.23.0") == 0
+    assert (
+        upkeep_checks.newest_tag(["v0.9.0", "v0.10.0", "v1.0.0rc1", "x"]) == "v0.10.0"
+    )

@@ -787,3 +787,16 @@ reason, almost all from sign-off cubes; each new cube carried three stacked "fai
 
 Done when: `printer_stats` for garagex4 shows real reasons and draft no longer reads 50 %.
 
+## Phase 66 — Know which version is deployed ✅ (build)
+
+wyolax1 sent a critical "Klipper disconnected" on 12/17 while shut down, which 0.22.0 no longer does, and nothing
+in chat could say which version runs. The Health page's release check (Phase 52) had never fired: it read GitHub's
+`releases/latest`, and this repository publishes tags, not Release objects, so it always got a 404.
+
+- ✅ `upkeep_checks.latest_release` reads the tags API and takes the newest `vX.Y.Z` (`newest_tag`).
+- ✅ `warden_version()` (MCP, read-only): running version, newest release, whether to update and how.
+- ✅ `version_tick`: one info alert a week while the warden runs more than one minor release behind
+  (`minors_behind`).
+
+Done when: asking from chat which version the warden runs answers 0.23.0 (or later) after the update.
+

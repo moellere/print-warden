@@ -1634,3 +1634,44 @@ def test_sign_off_cubes_stay_out_of_the_failure_stats(clean_queues):
     )
     after = {r["quality"]: r for r in server.printer_stats(days=1)["by_quality"]}
     assert "signoffq" not in after and before.keys() == after.keys()
+
+
+async def test_the_version_from_chat_and_a_weekly_nudge(monkeypatch):
+    from print_warden import __version__, upkeep_checks
+
+    alerts = []
+
+    async def alert(printer, severity, title, message, url=None):
+        alerts.append(title)
+        return True
+
+    async def latest(c, now=None):
+        return "v99.0.0"
+
+    import dataclasses
+
+    monkeypatch.setattr(
+        server, "CFG", dataclasses.replace(server.CFG, update_check=True)
+    )
+    monkeypatch.setattr(server.HA, "alert", alert)
+    monkeypatch.setattr(upkeep_checks, "latest_release", latest)
+    v = await server.warden_version()
+    assert (
+        v["version"] == __version__
+        and v["latest"] == "v99.0.0"
+        and v["update_available"]
+    )
+    server.JOBS.kv_delete("version_nag")
+    assert await server.version_tick(1000.0) and alerts == [
+        "print-warden v99.0.0 is out"
+    ]
+    assert not await server.version_tick(1000.0 + 3600)  # once a week
+    assert await server.version_tick(1000.0 + 8 * 86400)
+
+    async def current(c, now=None):
+        return f"v{__version__}"
+
+    monkeypatch.setattr(upkeep_checks, "latest_release", current)
+    server.JOBS.kv_delete("version_nag")
+    assert not await server.version_tick(1000.0)
+    assert not (await server.warden_version())["update_available"]

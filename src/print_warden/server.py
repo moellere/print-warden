@@ -214,6 +214,51 @@ async def list_printers() -> list[dict[str, Any]]:
     return out
 
 
+async def _latest() -> str | None:
+    if not CFG.update_check:
+        return None
+    async with httpx.AsyncClient(timeout=5) as c:
+        return await upkeep_checks.latest_release(c)
+
+
+@mcp.tool()
+async def warden_version() -> dict[str, Any]:
+    """The warden's running version, the newest release (checked at most daily; none with `server.update_check: false`)
+    and, when that is newer, how to update. Read-only."""
+    latest = await _latest()
+    newer = upkeep_checks.newer(latest, __version__)
+    return {
+        "version": __version__,
+        "latest": latest,
+        "update_available": newer,
+        "update": upkeep_checks.update_command(latest) if newer and latest else None,
+    }
+
+
+VERSION_NAG_S = 7 * 86400
+
+
+async def version_tick(now: float | None = None) -> bool:
+    """Once a week, an info alert while the warden runs more than one minor release behind. Returns whether it sent."""
+    now = time.time() if now is None else now
+    if not HA:
+        return False
+    last = JOBS.kv_get("version_nag")
+    if last and now - float(last) < VERSION_NAG_S:
+        return False
+    latest = await _latest()
+    if upkeep_checks.minors_behind(latest, __version__) <= 1 or not latest:
+        return False
+    await HA.alert(
+        "warden",
+        "info",
+        f"print-warden {latest} is out",
+        f"This warden runs {__version__}. Update: {upkeep_checks.update_command(latest)}",
+    )
+    JOBS.kv_set("version_nag", str(now))
+    return True
+
+
 @mcp.tool()
 async def print_status(printer: str = "garagex4") -> dict[str, Any]:
     """Live state of one printer: job, progress, layer, temperatures, Klipper state, connection health, mains power."""
@@ -4393,6 +4438,7 @@ async def upkeep_loop(interval_s: float = 3600) -> None:
             digest_tick,
             outcome_followups,
             queue_nudges,
+            version_tick,
         ):
             try:
                 await task()

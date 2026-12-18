@@ -2,8 +2,10 @@
 
 `clock_skew` reads the HTTP `Date` header Moonraker sends and compares it with this host's clock at the middle of the
 request: Moonraker's history (and so how a print restarted mid-way is settled) is stamped with the printer host's
-clock, so a skew past `SKEW_WARN_S` is worth fixing with NTP. `latest_release` asks GitHub's public releases API for
-the newest tag, once a day at most, and sends nothing but that request; `server.update_check: false` turns it off.
+clock, so a skew past `SKEW_WARN_S` is worth fixing with NTP. `latest_release` asks GitHub's public tags API for the
+newest `vX.Y.Z` tag (releases are tags; the repository publishes no GitHub Release objects), once a day at most, and
+sends nothing but that request; `server.update_check: false` turns it off. `minors_behind` says how far back the
+running version is, for the weekly reminder.
 `update_command` is how to update, by how the warden was deployed (`PRINT_WARDEN_BUILD`, set by the Dockerfile).
 """
 
@@ -16,7 +18,7 @@ from email.utils import parsedate_to_datetime
 import httpx
 
 SKEW_WARN_S = 30.0
-RELEASES_URL = "https://api.github.com/repos/moellere/print-warden/releases/latest"
+TAGS_URL = "https://api.github.com/repos/moellere/print-warden/tags?per_page=50"
 RELEASE_CACHE_S = 86400
 _RELEASE: dict[str, object] = {"at": 0.0, "tag": None}
 
@@ -51,6 +53,24 @@ def newer(latest: str | None, running: str) -> bool:
     return bool(latest) and _version(str(latest)) > _version(running)
 
 
+def minors_behind(latest: str | None, running: str) -> int:
+    """Minor releases between the running version and the latest (a newer major counts as many)."""
+    if not newer(latest, running):
+        return 0
+    lt, rn = (_version(str(latest)) + (0, 0))[:2], (_version(running) + (0, 0))[:2]
+    return 100 if lt[0] > rn[0] else lt[1] - rn[1]
+
+
+def newest_tag(tags: list[str]) -> str | None:
+    """The highest `vX.Y.Z` among the tag names; anything else (`v1.0.0rc1`-style or unrelated tags) is skipped."""
+    ok = [
+        t
+        for t in tags
+        if t.startswith("v") and all(p.isdigit() for p in t[1:].split("."))
+    ]
+    return max(ok, key=_version) if ok else None
+
+
 async def latest_release(
     client: httpx.AsyncClient, now: float | None = None
 ) -> str | None:
@@ -59,9 +79,13 @@ async def latest_release(
         return str(_RELEASE["tag"])
     try:
         r = await client.get(
-            RELEASES_URL, timeout=5, headers={"Accept": "application/vnd.github+json"}
+            TAGS_URL, timeout=5, headers={"Accept": "application/vnd.github+json"}
         )
-        tag = r.json().get("tag_name") if r.status_code == 200 else None
+        tag = (
+            newest_tag([str(t.get("name") or "") for t in r.json()])
+            if r.status_code == 200
+            else None
+        )
     except (httpx.HTTPError, ValueError):
         tag = None
     if tag:
