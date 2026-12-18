@@ -11,11 +11,12 @@ is open (as for notification images), so the token never lands in an image URL.
 from __future__ import annotations
 
 import html
+import time
 from datetime import datetime
 from typing import Any
 from urllib.parse import quote
 
-from . import nav, phase
+from . import nav, nudges, phase
 
 CSS = """
 :root{--bg:#f6f6f4;--card:#fff;--ink:#1d1d1b;--mute:#6b6b66;--line:#e2e2dd;--ok:#2f7d4f;--warn:#b26b00;--bad:#b3261e}
@@ -163,8 +164,17 @@ def render(
                 f'<div class="bar"><i style="width:{max(0.0, min(100.0, float(prog))):.0f}%"></i></div>'
                 f"<p>{float(prog):.0f}% · {_e(p.get('job') or '')} · finishes in {_dur(p.get('finishes_in_s'))}</p>"
             )
+        bed = _e(p.get("bed") or "unknown")
+        if (
+            p.get("bed") == "occupied"
+            and p.get("bed_since")
+            and p.get("state") not in ("printing", "paused")
+        ):
+            bed += f" for {_e(nudges.ago(time.time() - float(p['bed_since'])))}"
+            if p.get("queue_jobs"):
+                bed += f" · <b>{len(p['queue_jobs'])} job(s) waiting</b>"
         rows.append(
-            f'<p class="mute">Bed {_e(p.get("bed") or "unknown")} · {_e(p.get("material") or "no material set")}</p>'
+            f'<p class="mute">Bed {bed} · {_e(p.get("material") or "no material set")}</p>'
         )
         why = phase.bed_note(p, p.get("bed"), p.get("waiting"))
         if csrf and why is None:

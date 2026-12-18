@@ -220,6 +220,9 @@ printer, retained on the broker so they survive an HA restart, and unavailable w
 
 The bed is a recorded fact: a print starting or ending marks it `occupied`, and every start is blocked until a human
 marks it clear (the "Bed cleared" phone button sent after each print, or `mark_bed_clear` with the operator's words).
+A bed left occupied for 12 hours with no print running and a job queued gets the Bed cleared prompt again, at most once
+a day and never in quiet hours; the Status page shows how long it has been occupied and how many jobs wait. A job still
+queued a week after it was added is asked about once ("Still want …?", with Skip; ignore it to keep the job).
 
 With `bed_check` configured, the first "Bed cleared" also captures the empty-bed reference from that camera (light on).
 After that, the warden compares the camera to the reference whenever a human knows the answer: ~30 s after a print

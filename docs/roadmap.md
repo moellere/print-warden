@@ -758,3 +758,17 @@ half the data.
 
 Done when: a print ignored at its first prompt gets labelled from the follow-up.
 
+## Phase 64 — A waiting job does not sit behind a forgotten bed ✅ (build)
+
+garagex4's bed was marked occupied from 12/07 06:31, after the last validate cube, and a staged job waited behind it
+for 11 days with nothing said.
+
+- ✅ `nudges.bed_reminder_due`: a bed occupied `BED_AFTER_S` (12 h) with no print running and a job queued gets the
+  Bed cleared prompt again, at most every `BED_EVERY_S` (24 h), from the hourly pass, never in quiet hours. No job
+  waiting, no reminder.
+- ✅ `nudges.stale_jobs`: a job still queued 7 days after it was created is asked about once, with Skip (undoable
+  from the inbox); ignoring the prompt keeps it.
+- ✅ The Status page shows "Bed occupied for 11 d · 1 job(s) waiting".
+
+Done when: garagex4's waiting job brings a bed reminder, and a tap on Bed cleared leads to its Start offer.
+

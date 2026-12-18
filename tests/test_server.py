@@ -1590,3 +1590,29 @@ def test_due_followups_window():
         {**base, "id": "asked", "finished_at": now - 13 * 3600},
     ]
     assert [j["id"] for j in outcome.due_followups(jobs, {"asked"}, now)] == ["due"]
+
+
+async def test_a_forgotten_bed_and_an_old_job_are_asked_about(
+    phone, clean_queues, monkeypatch
+):
+    from print_warden.watcher import PrinterWatcher
+
+    async def calm(self):
+        return False
+
+    monkeypatch.setattr(PrinterWatcher, "quiet", calm)
+    _ready_printer("testp")
+    j = server.JOBS.create(
+        printer="testp", name="waiting", material="PLA", remote_name="warden/w.gcode"
+    )
+    server.JOBS.transition(j["id"], "staged")
+    server.BED.set_state("testp", "occupied", "print_complete")
+    for k in ("bed_nudge:testp", f"stale_asked:{j['id']}"):
+        server.JOBS.kv_delete(k)
+    now = time.time() + 8 * 86400
+    assert await server.queue_nudges(now) == 2
+    assert phone[-2:] == ["print_warden_bed_testp", f"print_warden_stale_{j['id']}"]
+    assert (
+        await server.queue_nudges(now + 3600) == 0
+    )  # once a day, and the job once only
+    assert await server.queue_nudges(now + 25 * 3600) == 1

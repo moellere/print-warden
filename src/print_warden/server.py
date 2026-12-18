@@ -50,6 +50,7 @@ from . import (
     mqtt_entities,
     nav,
     ntfy,
+    nudges,
     outcome,
     park,
     plan,
@@ -2869,6 +2870,7 @@ async def status_data() -> dict[str, Any]:
         p["waiting"] = next(
             (j["name"] for j in JOBS.list(n, 10, states=("awaiting_approval",))), None
         )
+        p["bed_since"] = BED.state(n)["since"]
     up = await upkeep_report()
     report["reorder"], report["drying"] = up["reorder"], up["drying"]
     report["forecast"] = up.get("forecast") or []
@@ -4324,6 +4326,44 @@ async def outcome_followups(now: float | None = None) -> int:
     return sent
 
 
+async def queue_nudges(now: float | None = None) -> int:
+    """`nudges`: the Bed cleared prompt again for a bed left occupied with a job waiting, and one Skip ask for a job
+    queued a week. Never in quiet hours. Returns how many prompts were sent."""
+    now = time.time() if now is None else now
+    if not HA or (WATCHERS and await next(iter(WATCHERS.values())).quiet()):
+        return 0
+    sent = 0
+    for n, w in WATCHERS.items():
+        queued = JOBS.queue(n)
+        bed = BED.state(n)
+        last = JOBS.kv_get(f"bed_nudge:{n}")
+        printing = w.status().get("state") in ("printing", "paused")
+        if nudges.bed_reminder_due(
+            bed, printing, len(queued), float(last) if last else None, now
+        ):
+            await HA.notify_actionable(
+                f"{n}: is the bed clear?",
+                f"The bed has been marked occupied for {nudges.ago(now - bed['since'])} and "
+                f"{len(queued)} job(s) wait for it, next {queued[0]['name']}. Tap once it is empty.",
+                [(f"PRINT_WARDEN_BEDCLEAR_{n}", "Bed cleared")],
+                tag=f"print_warden_bed_{n}",
+            )
+            JOBS.kv_set(f"bed_nudge:{n}", str(now))
+            sent += 1
+        asked = {j["id"] for j in queued if JOBS.kv_get(f"stale_asked:{j['id']}")}
+        for j in nudges.stale_jobs(queued, asked, now):
+            await HA.notify_actionable(
+                f"Still want {j['name']}?",
+                f"{n}: queued {nudges.ago(now - j['created'])} ago and not printed. Skip takes it off the queue "
+                "(undo from the inbox); ignore this to keep it.",
+                [(f"PRINT_WARDEN_SKIP_{j['id']}", "Skip")],
+                tag=f"print_warden_stale_{j['id']}",
+            )
+            JOBS.kv_set(f"stale_asked:{j['id']}", str(now))
+            sent += 1
+    return sent
+
+
 async def upkeep_loop(interval_s: float = 3600) -> None:
     """Hourly: upkeep alerts, and a fresh look at queues held for cheaper power (prices move by the hour)."""
     while True:
@@ -4335,7 +4375,13 @@ async def upkeep_loop(interval_s: float = 3600) -> None:
             await health_alerts()
         except Exception:
             log.exception("health")
-        for task in (todo_sync, scale_tick, digest_tick, outcome_followups):
+        for task in (
+            todo_sync,
+            scale_tick,
+            digest_tick,
+            outcome_followups,
+            queue_nudges,
+        ):
             try:
                 await task()
             except Exception:
