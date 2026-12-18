@@ -1,8 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.24.0
 
-**Upgrade notes:** no config changes are needed. Failure stats now leave out sign-off cubes and read unlabelled
+Since 0.23.0: a nudge for a forgotten bed, stats that tell the truth, and the deployed version from chat. **Upgrade notes:** no config changes are needed. Failure stats now leave out sign-off cubes and read unlabelled
 failures by cause, so `printer_stats` and the digest's reasons will shift (garagex4's draft rate drops sharply). The
 Health page's "newer release" line now works: it had read GitHub Releases, which this repository does not publish.
 
