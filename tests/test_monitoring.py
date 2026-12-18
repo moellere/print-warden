@@ -574,3 +574,20 @@ async def test_jobs_settled_after_a_restart_are_one_alert(w, monkeypatch):
     assert w.ha.alerts == ["warning"]
     kinds = [e["kind"] for e in w.store.query("p", limit=5)]
     assert kinds.count("job_reconciled") == 2
+
+
+async def test_a_cold_room_shutdown_quotes_the_room_sensor(w):
+    w.p = dataclasses.replace(w.p, room_sensor="sensor.shop_temperature")
+
+    async def state_full(entity):
+        assert entity == "sensor.shop_temperature"
+        return {"state": "38.3", "attributes": {"unit_of_measurement": "°F"}}
+
+    w.ha.state_full = state_full
+    msg = "MCU 'mcu' shutdown: ADC out of range\nSensor 'extruder' temperature 4.174 not in range 5.000:250.000"
+    await w._on_update({"webhooks": {"state_message": msg}}, "notify_klippy_shutdown")
+    for t in list(w._tasks):
+        await t
+    ev = next(e for e in w.store.query("p", limit=5) if e["kind"] == "klippy_shutdown")
+    assert ev["data"]["cause"] == "cold_room" and ev["data"]["room_c"] == 3.5
+    assert "Room 3.5 °C." in ev["message"]

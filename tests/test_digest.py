@@ -67,7 +67,7 @@ def test_summary_counts_the_week_and_what_is_due():
     assert {r["reason"] for r in d["reasons"]} == {"adhesion", "move_out_of_range"}
     assert (d["hours"], d["grams"], d["kwh"]) == (2.0, 45, 0.3)
     assert d["due"] == {
-        "maintenance": ["a nozzle"], "drying": ["a: TPU"], "weigh": ["b: S12"], "reorder": ["PETG"],
+        "down": [], "maintenance": ["a nozzle"], "drying": ["a: TPU"], "weigh": ["b: S12"], "reorder": ["PETG"],
         "running_out": ["PLA (~10 d)"], "price": ["S2", "S6"], "setup": [],
     }  # fmt: skip
     title, msg = digest.message(d)
@@ -99,3 +99,9 @@ def test_the_digest_names_upkeep_that_is_not_set_up():
     assert digest.message(d)[1] == (
         "No prints finished this week. Not set up (no reminders): x4 maintenance."
     )
+
+
+def test_a_printer_that_is_down_is_in_the_digest():
+    d = digest.summary([], {}, time.time(), {"wyolax1": 2 * 86400})
+    assert d["due"]["down"] == ["wyolax1 (2 d)"]
+    assert "Klipper down: wyolax1 (2 d)." in digest.message(d)[1]

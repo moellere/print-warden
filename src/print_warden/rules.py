@@ -94,6 +94,12 @@ def cold_room(message: str, printing: bool) -> bool:
     return low - COLD_MARGIN_C <= temp < low
 
 
+def min_temp(message: str) -> float | None:
+    """The heater's min_temp from an ADC-out-of-range shutdown message."""
+    m = _OUT_OF_RANGE.search(message.lower())
+    return float(m[2]) if m else None
+
+
 def classify_shutdown(message: str) -> tuple[str, str]:
     low = message.lower()
     for needle, cause, hint in SHUTDOWN_CAUSES:

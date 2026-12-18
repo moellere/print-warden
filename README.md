@@ -52,7 +52,12 @@ discovered from Moonraker's object list on each (re)subscribe:
   idle printer is a **cold room** (an unheated house in winter), not a wiring fault: a warning that says to lower
   `min_temp` in printer.cfg or warm the room. A shutdown with no print running carries a **Restart firmware** button
   (FIRMWARE_RESTART through Moonraker, only while Klipper is still shut down and nothing prints); the prompt is
-  withdrawn once Klipper is ready.
+  withdrawn once Klipper is ready. With a `room_sensor` (a Home Assistant temperature sensor in the printer's room,
+  °C or °F) a cold-room warning says how cold the room is, and once it reads 3 °C above the heater's `min_temp` the
+  phone gets one "the room is warm now" prompt with the same Restart button.
+- **A printer that stays down** (Klipper shut down or disconnected, or Moonraker unreachable) for 12 hours is raised
+  again once a day, never in quiet hours, with the cause and, for a shutdown with nothing printing, the Restart
+  button. The Status page shows "Down for …, since …" and the weekly digest lists it under "Klipper down".
 - **Klipper disconnecting from Moonraker** on an idle printer alerts only if it is not back within 60 s: a
   FIRMWARE_RESTART (after an e-stop, or the Restart button) disconnects it for seconds and is no longer an alert.
   During a print it alerts at once.
@@ -205,6 +210,11 @@ Upkeep runs hourly and sends each finding to the phone at most once a day, outsi
   and prints a starter block to paste (nozzle 300 h, lubrication 200 h, belts 90 d), and the Health page and the
   weekly digest say it is not set up. The same goes for weigh-ins: with Spoolman and no `upkeep.weigh_every_days`,
   check and the digest name it.
+- **Setup:** the Health page's **Setup** card lists everything not configured yet, each with the line to add: a
+  printer with no maintenance block, no `power_entity` or `print_w` (prints have no kWh), kWh with no energy price,
+  no weigh-ins, spools with no price, and a printer that has shut down in a cold room with no `room_sensor`.
+  `upkeep_status` returns the same list as `setup`; `print-warden check` prints the config-only lines. Nothing writes
+  printers.yaml.
 
 `upkeep_status` shows all three.
 

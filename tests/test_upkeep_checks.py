@@ -151,3 +151,15 @@ def test_how_far_behind():
     assert (
         upkeep_checks.newest_tag(["v0.9.0", "v0.10.0", "v1.0.0rc1", "x"]) == "v0.10.0"
     )
+
+
+def test_health_lists_what_is_not_set_up():
+    gap = {"item": "x4 power", "why": "prints have no kWh", "fix": "print_w: 150"}
+    page = healthpage.render(
+        {"ok": True, "printers": {}, "setup": [gap]}, {"checks": {}, "version": "x"}
+    )
+    assert "<h2>Setup</h2>" in page and "print_w: 150" in page
+    empty = healthpage.render(
+        {"ok": True, "printers": {}}, {"checks": {}, "version": "x"}
+    )
+    assert "<h2>Setup</h2>" not in empty

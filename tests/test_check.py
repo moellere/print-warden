@@ -39,6 +39,7 @@ def _cfg(tmp_path, **over):
         power_device="printer",
         bed_check=config.BedCheck(camera="bed"),
         maintenance={"nozzle": upkeep.Interval(every_hours=300)},
+        print_w=150.0,
     )
     base = {
         "printers": {"x4": p},
@@ -62,6 +63,7 @@ def _cfg(tmp_path, **over):
         "api_token": "tok",
         "quiet_entity": "input_boolean.sleeping",
         "upkeep": config.Upkeep(weigh_every_days=30),
+        "energy": config.Energy(price_per_kwh=0.15),
     }
     base.update(over)
     return config.Config(**base)
@@ -275,3 +277,31 @@ async def test_upkeep_that_is_not_set_up_is_named(tmp_path, monkeypatch):
         "spool weigh-ins (upkeep.weigh_every_days)",
     ]
     assert upkeep.not_set_up({"x4": 1}, False, None) == []
+
+
+async def test_the_setup_checklist(tmp_path, monkeypatch):
+    import dataclasses
+
+    from print_warden import setup_gaps
+
+    monkeypatch.setattr(check.shutil, "which", lambda name: f"/usr/bin/{name}")
+    ready = _cfg(tmp_path)
+    assert setup_gaps.gaps(ready) == []
+    unmetered = dataclasses.replace(ready.printers["x4"], print_w=None)
+    cfg = dataclasses.replace(ready, printers={"x4": unmetered})
+    warns = dict(_by_status(await _run(cfg, _handler()), check.WARN))
+    assert warns["setup"].startswith(
+        "x4 power: prints have no kWh or energy cost; print_w:"
+    )
+    assert [g["item"] for g in setup_gaps.gaps(cfg, ["S6"], {"x4"})] == [
+        "x4 power",
+        "x4 room sensor",
+        "spool prices",
+    ]
+    unpriced = dataclasses.replace(ready, energy=config.Energy())
+    assert [g["item"] for g in setup_gaps.gaps(unpriced)] == ["energy price"]
+    sensed = dataclasses.replace(ready.printers["x4"], room_sensor="sensor.t")
+    assert (
+        setup_gaps.gaps(dataclasses.replace(ready, printers={"x4": sensed}), [], {"x4"})
+        == []
+    )

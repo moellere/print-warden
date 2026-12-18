@@ -6,6 +6,11 @@
   bed that blocks nothing is not worth a reminder.
 - **A job queued for a week:** each job still queued `STALE_AFTER_S` after it was created is asked about once, with
   **Skip** (undoable from the inbox). Ignoring the prompt keeps it queued.
+- **A printer that stays down:** Klipper not ready (shut down, disconnected, or Moonraker unreachable) for
+  `DOWN_AFTER_S` is raised again at most once every `DOWN_EVERY_S`, with the cause and, for a shutdown with nothing
+  printing, the **Restart firmware** button. `down_since` reads when it went down from the event log.
+- **A cold room that has warmed:** a printer shut down as `cold_room` with a `room_sensor` is asked once, per
+  shutdown, whether to restart once the room reads `WARM_MARGIN_C` above the heater's min_temp (`warm_enough`).
 """
 
 from __future__ import annotations
@@ -15,6 +20,10 @@ from typing import Any
 BED_AFTER_S = 12 * 3600
 BED_EVERY_S = 24 * 3600
 STALE_AFTER_S = 7 * 86400
+DOWN_AFTER_S = 12 * 3600
+DOWN_EVERY_S = 24 * 3600
+WARM_MARGIN_C = 3.0
+DOWN_KINDS = ("klippy_shutdown", "klippy_disconnected", "moonraker_unreachable")
 
 
 def bed_reminder_due(
@@ -56,3 +65,39 @@ def ago(seconds: float) -> str:
     if seconds >= 3600:
         return f"{seconds / 3600:.0f} h"
     return f"{max(seconds, 0) / 60:.0f} min"
+
+
+def down_since(events: list[dict[str, Any]]) -> float | None:
+    """When the printer went down: the oldest down event after Klipper was last ready (or printing) (`events` newest first)."""
+    since = None
+    for ev in events:
+        if ev["kind"] in ("klippy_ready", "print_started"):
+            break
+        if ev["kind"] in DOWN_KINDS:
+            since = ev["ts"]
+    return since
+
+
+def down_reminder_due(since: float | None, last_sent: float | None, now: float) -> bool:
+    return (
+        since is not None
+        and now - since >= DOWN_AFTER_S
+        and (last_sent is None or last_sent < since or now - last_sent >= DOWN_EVERY_S)
+    )
+
+
+def celsius(state: str | None, unit: str | None) -> float | None:
+    """A temperature sensor's reading in °C (Home Assistant reports °F where the house is set to it)."""
+    try:
+        v = float(state or "")
+    except ValueError:
+        return None
+    return round((v - 32) * 5 / 9, 1) if (unit or "").upper().endswith("F") else v
+
+
+def warm_enough(room_c: float | None, min_temp: float | None) -> bool:
+    return (
+        room_c is not None
+        and min_temp is not None
+        and room_c >= min_temp + WARM_MARGIN_C
+    )

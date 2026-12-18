@@ -2,7 +2,7 @@
 
 Counted: finished prints (done and failed; a human's label wins over how the job ended), the commonest failure
 reasons, print hours, grams, filament cost, kWh and energy cost, per printer and in all. Fault tests are left out.
-Due: maintenance past its interval, spools to dry, spools to weigh, materials to reorder, materials the run-out
+Due: printers whose Klipper is down (and for how long), maintenance past its interval, spools to dry, spools to weigh, materials to reorder, materials the run-out
 forecast gives under `RUNS_OUT_DAYS` spools with no price (their prints have no cost), and upkeep that is not
 set up (a printer with no maintenance items, weigh-ins off while Spoolman tracks spools). Nothing here is generated; the same rows give the same digest.
 
@@ -17,6 +17,7 @@ from datetime import datetime, timedelta
 from typing import Any
 
 from . import calibration, outcome
+from .nudges import ago
 
 DAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
 RUNS_OUT_DAYS = 21
@@ -42,9 +43,13 @@ def slot(day: int, at: str, now: datetime) -> datetime:
 
 
 def summary(
-    jobs: list[dict[str, Any]], upkeep: dict[str, Any], now: float
+    jobs: list[dict[str, Any]],
+    upkeep: dict[str, Any],
+    now: float,
+    down: dict[str, float] | None = None,
 ) -> dict[str, Any]:
-    """The digest's numbers. `jobs` are the jobs of the last seven days; `upkeep` is the warden's upkeep report."""
+    """The digest's numbers. `jobs` are the jobs of the last seven days; `upkeep` is the warden's upkeep report;
+    `down` maps each printer whose Klipper is not ready to how long it has been down."""
     finished = [
         j
         for j in jobs
@@ -85,6 +90,7 @@ def summary(
         "kwh": round(sums["kwh"], 2),
         "energy_cost": round(sums["energy_cost"], 2),
         "due": {
+            "down": [f"{p} ({ago(s)})" for p, s in sorted((down or {}).items())],
             "maintenance": [
                 f"{m['printer']} {m['item']}"
                 for m in upkeep.get("maintenance") or []
@@ -132,6 +138,7 @@ def message(d: dict[str, Any]) -> tuple[str, str]:
     else:
         parts = ["No prints finished this week."]
     labels = {
+        "down": "Klipper down",
         "maintenance": "Maintenance due",
         "drying": "Dry",
         "weigh": "Weigh",
