@@ -758,3 +758,45 @@ half the data.
 
 Done when: a print ignored at its first prompt gets labelled from the follow-up.
 
+## Phase 64 — A waiting job does not sit behind a forgotten bed ✅ (build)
+
+garagex4's bed was marked occupied from 12/07 06:31, after the last validate cube, and a staged job waited behind it
+for 11 days with nothing said.
+
+- ✅ `nudges.bed_reminder_due`: a bed occupied `BED_AFTER_S` (12 h) with no print running and a job queued gets the
+  Bed cleared prompt again, at most every `BED_EVERY_S` (24 h), from the hourly pass, never in quiet hours. No job
+  waiting, no reminder.
+- ✅ `nudges.stale_jobs`: a job still queued 7 days after it was created is asked about once, with Skip (undoable
+  from the inbox); ignoring the prompt keeps it.
+- ✅ The Status page shows "Bed occupied for 11 d · 1 job(s) waiting".
+
+Done when: garagex4's waiting job brings a bed reminder, and a tap on Bed cleared leads to its Start offer.
+
+## Phase 65 — Stats that tell the truth ✅ (build)
+
+garagex4's 90-day stats read draft at a 50 % failure rate and "cancelled while the warden was away (history)" as the top
+reason, almost all from sign-off cubes; each new cube carried three stacked "failed before" warnings quoting notes.
+
+- ✅ `calibration.is_signoff` / `is_test`: sign-off cubes join fault tests outside failure rates and reasons
+  (`printer_stats` by printer, material and quality, Klipper error counts), the digest's reasons, the Health page's
+  week and the repeated-cause warning. Estimate accuracy and monthly totals keep them: they were real prints.
+- ✅ `outcome.error_reason`: an unlabelled failure counts by its cause (`cancelled`, `klippy_shutdown`, `print_error`,
+  `unknown`) instead of the note's text.
+- ✅ "Failed before" is one line, newest failures first, each by cause. Sign-off cubes still count there: row 8 checks
+  that warning on a re-submitted cube.
+
+Done when: `printer_stats` for garagex4 shows real reasons and draft no longer reads 50 %.
+
+## Phase 66 — Know which version is deployed ✅ (build)
+
+wyolax1 sent a critical "Klipper disconnected" on 12/17 while shut down, which 0.22.0 no longer does, and nothing
+in chat could say which version runs. The Health page's release check (Phase 52) had never fired: it read GitHub's
+`releases/latest`, and this repository publishes tags, not Release objects, so it always got a 404.
+
+- ✅ `upkeep_checks.latest_release` reads the tags API and takes the newest `vX.Y.Z` (`newest_tag`).
+- ✅ `warden_version()` (MCP, read-only): running version, newest release, whether to update and how.
+- ✅ `version_tick`: one info alert a week while the warden runs more than one minor release behind
+  (`minors_behind`).
+
+Done when: asking from chat which version the warden runs answers 0.23.0 (or later) after the update.
+

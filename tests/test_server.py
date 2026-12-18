@@ -651,10 +651,14 @@ def test_failed_before_warns_only_for_the_same_settings():
     assert len(warn) == 1
     assert "adhesion" in warn[0]
     assert bad["id"] in warn[0]
+    worse = _labelled_job(model_hash=h, overrides={})
+    server.label_job(worse["id"], "failed", "layer_shift", "test")
+    (one,) = server._failed_before(h, "PLA", "draft", {})  # still one line, both causes
+    assert "layer shift" in one and "adhesion" in one
     assert server._failed_before(h, "PLA", "draft", {"brim_width": "5"}) == []
     assert server._failed_before(h, "PETG", "draft", {}) == []
     hist = server._history(h)
-    assert (hist["done"], hist["failed"]) == (1, 1)
+    assert (hist["done"], hist["failed"]) == (1, 2)
 
 
 async def test_upkeep_alerts_once_a_day_and_a_tap_resets(monkeypatch):
@@ -1590,3 +1594,84 @@ def test_due_followups_window():
         {**base, "id": "asked", "finished_at": now - 13 * 3600},
     ]
     assert [j["id"] for j in outcome.due_followups(jobs, {"asked"}, now)] == ["due"]
+
+
+async def test_a_forgotten_bed_and_an_old_job_are_asked_about(
+    phone, clean_queues, monkeypatch
+):
+    from print_warden.watcher import PrinterWatcher
+
+    async def calm(self):
+        return False
+
+    monkeypatch.setattr(PrinterWatcher, "quiet", calm)
+    _ready_printer("testp")
+    j = server.JOBS.create(
+        printer="testp", name="waiting", material="PLA", remote_name="warden/w.gcode"
+    )
+    server.JOBS.transition(j["id"], "staged")
+    server.BED.set_state("testp", "occupied", "print_complete")
+    for k in ("bed_nudge:testp", f"stale_asked:{j['id']}"):
+        server.JOBS.kv_delete(k)
+    now = time.time() + 8 * 86400
+    assert await server.queue_nudges(now) == 2
+    assert phone[-2:] == ["print_warden_bed_testp", f"print_warden_stale_{j['id']}"]
+    assert (
+        await server.queue_nudges(now + 3600) == 0
+    )  # once a day, and the job once only
+    assert await server.queue_nudges(now + 25 * 3600) == 1
+
+
+def test_sign_off_cubes_stay_out_of_the_failure_stats(clean_queues):
+    before = {r["quality"]: r for r in server.printer_stats(days=1)["by_quality"]}
+    j = server.JOBS.create(
+        printer="testp", name="validate_cube_testp", material="PLA", quality="signoffq"
+    )
+    server.JOBS.transition(j["id"], "staged")
+    server.JOBS.transition(j["id"], "printing")
+    server.JOBS.transition(
+        j["id"], "failed", error="cancelled while the warden was away (history)"
+    )
+    after = {r["quality"]: r for r in server.printer_stats(days=1)["by_quality"]}
+    assert "signoffq" not in after and before.keys() == after.keys()
+
+
+async def test_the_version_from_chat_and_a_weekly_nudge(monkeypatch):
+    from print_warden import __version__, upkeep_checks
+
+    alerts = []
+
+    async def alert(printer, severity, title, message, url=None):
+        alerts.append(title)
+        return True
+
+    async def latest(c, now=None):
+        return "v99.0.0"
+
+    import dataclasses
+
+    monkeypatch.setattr(
+        server, "CFG", dataclasses.replace(server.CFG, update_check=True)
+    )
+    monkeypatch.setattr(server.HA, "alert", alert)
+    monkeypatch.setattr(upkeep_checks, "latest_release", latest)
+    v = await server.warden_version()
+    assert (
+        v["version"] == __version__
+        and v["latest"] == "v99.0.0"
+        and v["update_available"]
+    )
+    server.JOBS.kv_delete("version_nag")
+    assert await server.version_tick(1000.0) and alerts == [
+        "print-warden v99.0.0 is out"
+    ]
+    assert not await server.version_tick(1000.0 + 3600)  # once a week
+    assert await server.version_tick(1000.0 + 8 * 86400)
+
+    async def current(c, now=None):
+        return f"v{__version__}"
+
+    monkeypatch.setattr(upkeep_checks, "latest_release", current)
+    server.JOBS.kv_delete("version_nag")
+    assert not await server.version_tick(1000.0)
+    assert not (await server.warden_version())["update_available"]

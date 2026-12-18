@@ -50,6 +50,7 @@ from . import (
     mqtt_entities,
     nav,
     ntfy,
+    nudges,
     outcome,
     park,
     plan,
@@ -211,6 +212,51 @@ async def list_printers() -> list[dict[str, Any]]:
             }
         )
     return out
+
+
+async def _latest() -> str | None:
+    if not CFG.update_check:
+        return None
+    async with httpx.AsyncClient(timeout=5) as c:
+        return await upkeep_checks.latest_release(c)
+
+
+@mcp.tool()
+async def warden_version() -> dict[str, Any]:
+    """The warden's running version, the newest release (checked at most daily; none with `server.update_check: false`)
+    and, when that is newer, how to update. Read-only."""
+    latest = await _latest()
+    newer = upkeep_checks.newer(latest, __version__)
+    return {
+        "version": __version__,
+        "latest": latest,
+        "update_available": newer,
+        "update": upkeep_checks.update_command(latest) if newer and latest else None,
+    }
+
+
+VERSION_NAG_S = 7 * 86400
+
+
+async def version_tick(now: float | None = None) -> bool:
+    """Once a week, an info alert while the warden runs more than one minor release behind. Returns whether it sent."""
+    now = time.time() if now is None else now
+    if not HA:
+        return False
+    last = JOBS.kv_get("version_nag")
+    if last and now - float(last) < VERSION_NAG_S:
+        return False
+    latest = await _latest()
+    if upkeep_checks.minors_behind(latest, __version__) <= 1 or not latest:
+        return False
+    await HA.alert(
+        "warden",
+        "info",
+        f"print-warden {latest} is out",
+        f"This warden runs {__version__}. Update: {upkeep_checks.update_command(latest)}",
+    )
+    JOBS.kv_set("version_nag", str(now))
+    return True
 
 
 @mcp.tool()
@@ -1369,7 +1415,7 @@ def _repeat_causes(printer: str, days: float = REPEAT_DAYS) -> list[str]:
     counts: dict[str, int] = {}
     for j in JOBS.since(time.time() - days * 86400, printer):
         cause = j.get("failure_cause")
-        if cause and cause != "unknown" and not calibration.is_fault(j):
+        if cause and cause != "unknown" and not calibration.is_test(j):
             counts[cause] = counts.get(cause, 0) + 1
     return [
         f"{printer} stopped with '{failures.label(c)}' {n} times in {days:g} days: {failures.HINTS.get(c, '')}"
@@ -1381,10 +1427,10 @@ def _repeat_causes(printer: str, days: float = REPEAT_DAYS) -> list[str]:
 def _failed_before(
     model_hash: str, material: str, quality: str, overrides: dict[str, Any]
 ) -> list[str]:
-    """Advisory: earlier prints of this geometry with the same material, quality and overrides that failed."""
-    return [
-        f"this model failed before with these settings ({outcome.reason(j)}, job {j['id']} on {j['printer']}); "
-        "see model_history"
+    """Advisory, one line: earlier prints of this geometry with the same material, quality and overrides that failed,
+    newest first, each by its cause. Sign-off cubes count (sign-off checks this warning); fault tests do not."""
+    failed = [
+        j
         for j in JOBS.by_model(model_hash)
         if j["state"] in ("done", "failed")
         and outcome.failed(j)
@@ -1392,7 +1438,18 @@ def _failed_before(
         and j["material"] == material
         and j["quality"] == quality
         and (j["overrides"] or {}) == overrides
-    ][:3]
+    ]
+    if not failed:
+        return []
+    failed.sort(key=lambda j: -(j.get("finished_at") or j.get("created") or 0))
+    causes = ", ".join(
+        f"{failures.label(outcome.reason(j))} ({j['id']} on {j['printer']})"
+        for j in failed[:3]
+    )
+    more = f" and {len(failed) - 3} more" if len(failed) > 3 else ""
+    return [
+        f"this model failed before with these settings: {causes}{more}; see model_history"
+    ]
 
 
 def _history(model_hash: str) -> dict[str, Any]:
@@ -1518,13 +1575,14 @@ def printer_stats(days: int = 90) -> dict[str, Any]:
     rows = [
         j for j in JOBS.since(time.time() - days * 86400) if not calibration.is_fault(j)
     ]
+    real = [j for j in rows if not calibration.is_signoff(j)]
     return {
         "estimate_accuracy": stats.estimate_accuracy(rows),
         "eta_correction": {n: _correction(n) for n in WATCHERS},
-        "by_printer": stats.outcomes(rows, "printer"),
-        "by_material": stats.outcomes(rows, "material"),
-        "by_quality": stats.outcomes(rows, "quality"),
-        "klipper_errors": stats.failure_causes(rows),
+        "by_printer": stats.outcomes(real, "printer"),
+        "by_material": stats.outcomes(real, "material"),
+        "by_quality": stats.outcomes(real, "quality"),
+        "klipper_errors": stats.failure_causes(real),
         "monthly": stats.monthly(rows),
         "energy": stats.energy(rows),
     }
@@ -2682,7 +2740,7 @@ def _outcomes_7d(printer: str, now: float) -> dict[str, int]:
     finished = [
         j
         for j in JOBS.since(now - 7 * 86400, printer)
-        if j["state"] in ("done", "failed") and not calibration.is_fault(j)
+        if j["state"] in ("done", "failed") and not calibration.is_test(j)
     ]
     return {
         "prints": len(finished),
@@ -2869,6 +2927,7 @@ async def status_data() -> dict[str, Any]:
         p["waiting"] = next(
             (j["name"] for j in JOBS.list(n, 10, states=("awaiting_approval",))), None
         )
+        p["bed_since"] = BED.state(n)["since"]
     up = await upkeep_report()
     report["reorder"], report["drying"] = up["reorder"], up["drying"]
     report["forecast"] = up.get("forecast") or []
@@ -4324,6 +4383,44 @@ async def outcome_followups(now: float | None = None) -> int:
     return sent
 
 
+async def queue_nudges(now: float | None = None) -> int:
+    """`nudges`: the Bed cleared prompt again for a bed left occupied with a job waiting, and one Skip ask for a job
+    queued a week. Never in quiet hours. Returns how many prompts were sent."""
+    now = time.time() if now is None else now
+    if not HA or (WATCHERS and await next(iter(WATCHERS.values())).quiet()):
+        return 0
+    sent = 0
+    for n, w in WATCHERS.items():
+        queued = JOBS.queue(n)
+        bed = BED.state(n)
+        last = JOBS.kv_get(f"bed_nudge:{n}")
+        printing = w.status().get("state") in ("printing", "paused")
+        if nudges.bed_reminder_due(
+            bed, printing, len(queued), float(last) if last else None, now
+        ):
+            await HA.notify_actionable(
+                f"{n}: is the bed clear?",
+                f"The bed has been marked occupied for {nudges.ago(now - bed['since'])} and "
+                f"{len(queued)} job(s) wait for it, next {queued[0]['name']}. Tap once it is empty.",
+                [(f"PRINT_WARDEN_BEDCLEAR_{n}", "Bed cleared")],
+                tag=f"print_warden_bed_{n}",
+            )
+            JOBS.kv_set(f"bed_nudge:{n}", str(now))
+            sent += 1
+        asked = {j["id"] for j in queued if JOBS.kv_get(f"stale_asked:{j['id']}")}
+        for j in nudges.stale_jobs(queued, asked, now):
+            await HA.notify_actionable(
+                f"Still want {j['name']}?",
+                f"{n}: queued {nudges.ago(now - j['created'])} ago and not printed. Skip takes it off the queue "
+                "(undo from the inbox); ignore this to keep it.",
+                [(f"PRINT_WARDEN_SKIP_{j['id']}", "Skip")],
+                tag=f"print_warden_stale_{j['id']}",
+            )
+            JOBS.kv_set(f"stale_asked:{j['id']}", str(now))
+            sent += 1
+    return sent
+
+
 async def upkeep_loop(interval_s: float = 3600) -> None:
     """Hourly: upkeep alerts, and a fresh look at queues held for cheaper power (prices move by the hour)."""
     while True:
@@ -4335,7 +4432,14 @@ async def upkeep_loop(interval_s: float = 3600) -> None:
             await health_alerts()
         except Exception:
             log.exception("health")
-        for task in (todo_sync, scale_tick, digest_tick, outcome_followups):
+        for task in (
+            todo_sync,
+            scale_tick,
+            digest_tick,
+            outcome_followups,
+            queue_nudges,
+            version_tick,
+        ):
             try:
                 await task()
             except Exception:

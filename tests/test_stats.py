@@ -57,7 +57,7 @@ def test_outcomes_and_failure_reasons():
     ]
     by_mat = {r["material"]: r for r in stats.outcomes(rows, "material")}
     assert by_mat["PLA"]["prints"] == 3 and by_mat["PLA"]["failure_rate"] == 0.667
-    assert by_mat["PLA"]["top_failures"][0] == {"reason": "print_cancelled", "count": 2}
+    assert by_mat["PLA"]["top_failures"][0] == {"reason": "cancelled", "count": 2}
     assert by_mat["PETG"]["failed"] == 1
 
 

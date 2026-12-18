@@ -102,7 +102,7 @@ but only when that saves at least 10 % over the print and the forecast covers it
 prints done and failed (with the commonest reasons), hours, grams, kWh and cost, per printer and in all. It also
 lists what is due: maintenance, drying, weigh-ins, reorders, and materials the run-out forecast gives under three
 weeks. While nobody is home it waits and arrives on return. `/status` shows the same week, and `weekly_digest`
-answers in chat. Every number comes from rows the warden already keeps; fault tests are left out.
+answers in chat. Every number comes from rows the warden already keeps; fault tests and sign-off cubes are left out.
 
 **Spool inventory.** Spoolman stays the system of record; the warden runs the physical side, from chat or the
 `/spools` page (same token as `/status`):
@@ -155,7 +155,9 @@ Every finished job records Klipper's actual print time, the grams used (Klipper'
 slicer's grams per metre) and, when Spoolman has a price for the spool (spool price / initial weight, else the
 filament's), the cost. `printer_stats(days=90)` reports estimate accuracy per printer and quality, failure rates by
 printer / material / quality with the commonest reasons, and prints, hours, grams and cost per month;
-`print_history(printer, days, state)` lists the jobs behind it.
+`print_history(printer, days, state)` lists the jobs behind it. Sign-off test cubes (`validate_cube…`) and fault tests
+stay out of the failure rates, reasons and Klipper error counts (they fail on purpose); an unlabelled failure counts by
+its cause (`cancelled`, `klippy_shutdown`, `print_error`, `unknown`), not by the note that recorded it.
 
 **Energy.** With a printer's `power_entity` (a Home Assistant sensor on its plug), every print records its kWh, the
 heat-up before the first layer, and an energy cost. An energy counter (kWh, Wh) gives the exact rise from start to
@@ -180,6 +182,7 @@ job ended in the failure rates and reasons, and `submit_job` warns when the same
 material, quality and overrides (advisory; it never blocks). A print still unlabelled 12 hours later gets one
 follow-up with the same buttons ("Still unlabelled: …", never in quiet hours; prints that ended over 48 hours ago and
 calibration towers are not asked about), and the weekly digest says how many of the week's prints are not labelled.
+The "failed before" warning is one line naming up to three earlier failures newest first, each by its cause.
 
 **Calibration towers.** `calibrate(printer, kind)` slices a five-section tower for the spool loaded on the printer and
 queues it like any job (it starts on a tap). `temp` steps the nozzle from 10 °C above the spool's temperature to 10
@@ -220,6 +223,9 @@ printer, retained on the broker so they survive an HA restart, and unavailable w
 
 The bed is a recorded fact: a print starting or ending marks it `occupied`, and every start is blocked until a human
 marks it clear (the "Bed cleared" phone button sent after each print, or `mark_bed_clear` with the operator's words).
+A bed left occupied for 12 hours with no print running and a job queued gets the Bed cleared prompt again, at most once
+a day and never in quiet hours; the Status page shows how long it has been occupied and how many jobs wait. A job still
+queued a week after it was added is asked about once ("Still want …?", with Skip; ignore it to keep the job).
 
 With `bed_check` configured, the first "Bed cleared" also captures the empty-bed reference from that camera (light on).
 After that, the warden compares the camera to the reference whenever a human knows the answer: ~30 s after a print
@@ -522,7 +528,9 @@ shutdown with its cause and hint, printer-health findings, maintenance due, the 
 then the warden's own connections (Home Assistant, Spoolman, Obico, sign-in), free storage and the version. It also
 warns when a printer host's clock is more than 30 s off the warden's (Moonraker's history uses that clock; keep it
 on NTP), and when a newer release is out, with the update command for an image or a source build
-(`server.update_check: false` turns the daily check off). Each card also says who cooled the printer after its last
+(`server.update_check: false` turns the daily check off; it reads the repository's newest `vX.Y.Z` tag). From chat,
+`warden_version()` gives the running version, the newest release and the update command; while the warden runs more
+than one minor release behind, it sends one info alert a week. Each card also says who cooled the printer after its last
 failed or cancelled print: the printer's own macro, or the warden, which switches off heaters still on
 `cool_after_error_s` / `cool_after_cancel_s` (per printer, 120 s each by default) after the print stopped. It links
 the raw `/healthz` JSON, which stays the contract for monitors.

@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+**Upgrade notes:** no config changes are needed. Failure stats now leave out sign-off cubes and read unlabelled
+failures by cause, so `printer_stats` and the digest's reasons will shift (garagex4's draft rate drops sharply). The
+Health page's "newer release" line now works: it had read GitHub Releases, which this repository does not publish.
+
+- **A waiting job does not sit behind a forgotten bed** (Phase 64): a bed occupied 12 hours with no print and a job
+  queued gets the Bed cleared prompt again, at most daily and never in quiet hours; a job queued a week is asked about
+  once with Skip; the Status page shows how long the bed has been occupied and how many jobs wait.
+- **Stats that tell the truth** (Phase 65): sign-off cubes join fault tests outside failure rates, reasons and Klipper
+  error counts; an unlabelled failure counts by its cause (`cancelled`, `klippy_shutdown`, `print_error`) rather than
+  the note that recorded it; the "failed before" warning is one line, newest first, by cause.
+- **Know which version is deployed** (Phase 66): `warden_version()` from chat; the release check reads tags, so the
+  Health page's update line finally appears; a warden more than one minor release behind sends one info alert a week.
+
 ## 0.23.0
 
 Since 0.22.0: one alert per failure, upkeep that says when it is not set up, and a second ask for unlabelled
