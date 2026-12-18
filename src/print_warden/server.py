@@ -2812,6 +2812,7 @@ def health_data() -> dict[str, Any]:
         p["activity"] = w.status()["activity"]
         p["findings"] = json.loads(JOBS.kv_get(f"health_findings:{n}") or "[]")
         p["power_device"] = w.p.power_device
+        p["maintenance_items"] = len(w.p.maintenance)
         p["cooled_by"] = json.loads(JOBS.kv_get(f"cooled_by:{n}") or "null")
         p["cool_after"] = (w.p.cool_after_error_s, w.p.cool_after_cancel_s)
         p["timelapse"] = json.loads(JOBS.kv_get(f"timelapse:{n}") or "null")
@@ -3959,6 +3960,11 @@ async def upkeep_report(now: float | None = None) -> dict[str, Any]:
         "forecast": [],
         "dry_boxes": [],
         "unpriced": [],
+        "not_set_up": upkeep.not_set_up(
+            {n: len(w.p.maintenance) for n, w in WATCHERS.items()},
+            bool(SPOOLMAN),
+            CFG.upkeep.weigh_every_days,
+        ),
     }
     if HA and CFG.upkeep.dry_boxes:
         readings = []
@@ -4293,6 +4299,31 @@ async def presence_loop() -> None:
         await asyncio.sleep(CFG.presence.poll_s)
 
 
+async def outcome_followups(now: float | None = None) -> int:
+    """One more Good / Failed ask for a print left unlabelled (`outcome.due_followups`), never in quiet hours. Returns
+    how many were sent."""
+    now = time.time() if now is None else now
+    if not HA or (WATCHERS and await next(iter(WATCHERS.values())).quiet()):
+        return 0
+    # since() goes by creation; due_followups picks by when the print ended
+    jobs = JOBS.since(now - 14 * 86400)
+    asked = {j["id"] for j in jobs if JOBS.kv_get(f"outcome_followup:{j['id']}")}
+    sent = 0
+    for j in outcome.due_followups(jobs, asked, now):
+        when = datetime.fromtimestamp(j["finished_at"]).astimezone()
+        url = f"{CFG.public_url}/history?outcome=unlabelled"
+        await HA.notify_actionable(
+            f"Still unlabelled: {j['name']}",
+            f"{j['printer']}, {'finished' if j['state'] == 'done' else 'stopped'} {when:%a %H:%M}. "
+            f"One tap keeps the failure stats honest; or label it at {url}",
+            outcome.first(j["id"], j["state"] == "done"),
+            tag=outcome.tag(j["id"]),
+        )
+        JOBS.kv_set(f"outcome_followup:{j['id']}", str(now))
+        sent += 1
+    return sent
+
+
 async def upkeep_loop(interval_s: float = 3600) -> None:
     """Hourly: upkeep alerts, and a fresh look at queues held for cheaper power (prices move by the hour)."""
     while True:
@@ -4304,7 +4335,7 @@ async def upkeep_loop(interval_s: float = 3600) -> None:
             await health_alerts()
         except Exception:
             log.exception("health")
-        for task in (todo_sync, scale_tick, digest_tick):
+        for task in (todo_sync, scale_tick, digest_tick, outcome_followups):
             try:
                 await task()
             except Exception:

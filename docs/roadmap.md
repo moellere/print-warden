@@ -721,3 +721,40 @@ printer has a `power_entity`.
 
 Done when: the next garagex4 print shows a cost and an estimated kWh (needs S6's price and garagex4's `print_w` set).
 
+## Phase 61 — One alert per failure ✅ (build)
+
+- ✅ Obico's `PrintCancelled` and `PrintPaused` notices wait `ECHO_WAIT_S` (5 s) for the warden's own event about the
+  same print (error, cancel, shutdown, cancel tap, pause, within 2 minutes) and are then logged, not sent, marked
+  "already reported as …". Obico's failure detection still always alerts. garagex4's fault test on 12/05 sent two
+  critical alerts a second apart, one from each.
+- ✅ Jobs settled from Moonraker history after a warden restart are logged one by one and alerted once per printer
+  (`jobs_reconciled`, a warning if any failed).
+
+Done when: a fault test sends one alert, not two.
+
+## Phase 62 — Upkeep that is switched on ✅ (build)
+
+Neither printer had a `maintenance` block and `upkeep.weigh_every_days` was unset, so `upkeep_status` was empty and
+no reminder could fire.
+
+- ✅ `print-warden check` warns per printer with no maintenance items and prints `upkeep.starter_block()` (nozzle
+  300 h, lubrication 200 h, belts 90 d) to paste; it never writes printers.yaml. It warns when Spoolman is set and
+  `upkeep.weigh_every_days` is not.
+- ✅ The Health page's Maintenance row says "none set up"; `upkeep_report` gains `not_set_up` and the weekly digest
+  lists it under "Not set up (no reminders)". `/healthz` is unchanged.
+
+Done when: garagex4 has a maintenance block and its first item shows hours since it was last done.
+
+## Phase 63 — Unlabelled prints get a second ask ✅ (build)
+
+4 of garagex4's last 9 prints had no outcome label, so the failure stats and the "failed before" warning worked from
+half the data.
+
+- ✅ A finished print unlabelled `outcome.FOLLOWUP_AFTER_S` (12 h) later gets one follow-up with the same Good /
+  Failed buttons under the same tag, from the hourly upkeep pass, never in quiet hours. Prints that ended over 48 h
+  ago, calibration towers and fault tests are not asked about; a print is followed up once.
+- ✅ The weekly digest counts the week's prints not labelled yet. The History page's **unlabelled** filter (Phase 51)
+  is where to catch up, and the follow-up links it.
+
+Done when: a print ignored at its first prompt gets labelled from the follow-up.
+

@@ -145,7 +145,9 @@ finished or failed, each printer's bed and queue) and offers whatever waited.
 
 `alerts.quiet_hours` mutes info and warning alerts and the first-layer prompt, as does `alerts.quiet_entity` while
 that Home Assistant entity is in `alerts.quiet_states` (default `["on"]`; an unreadable entity never mutes); critical alerts and
-Obico pauses always go out. `alerts.cooldown_s` (default 300) spaces repeats of the same alert.
+Obico pauses always go out. `alerts.cooldown_s` (default 300) spaces repeats of the same alert. Obico's own
+**PrintCancelled** and **PrintPaused** notices wait 5 s and are logged, not sent, when the warden has already alerted
+on the same print (an error, a cancel, a shutdown, a pause); Obico's failure detection always alerts.
 
 ## History and Home Assistant
 
@@ -175,7 +177,9 @@ Klipper knows a print completed, not whether it is any good. After every print t
 **Good** / **Failed** (a cancelled or errored print goes straight to the reasons): adhesion, spaghetti, layer shift,
 under-extrusion, other. The label (or `label_print(job_id, result, labelled_by, reason)` from chat) wins over how the
 job ended in the failure rates and reasons, and `submit_job` warns when the same geometry failed before with the same
-material, quality and overrides (advisory; it never blocks).
+material, quality and overrides (advisory; it never blocks). A print still unlabelled 12 hours later gets one
+follow-up with the same buttons ("Still unlabelled: …", never in quiet hours; prints that ended over 48 hours ago and
+calibration towers are not asked about), and the weekly digest says how many of the week's prints are not labelled.
 
 **Calibration towers.** `calibrate(printer, kind)` slices a five-section tower for the spool loaded on the printer and
 queues it like any job (it starts on a tap). `temp` steps the nozzle from 10 °C above the spool's temperature to 10
@@ -194,7 +198,10 @@ Upkeep runs hourly and sends each finding to the phone at most once a day, outsi
 - **Maintenance:** per printer, `maintenance: {nozzle: {every_hours: 300}, belts: {every_days: 90}}`. Hours are the
   print time since the item was last done. **Done** resets it, as does `record_maintenance_done` from chat. Each item
   is a `sensor.print_warden_<printer>_maint_<item>` showing the share of its interval used. A new item starts
-  counting when it is first seen.
+  counting when it is first seen. A printer with no `maintenance` block gets no reminders: `print-warden check` warns
+  and prints a starter block to paste (nozzle 300 h, lubrication 200 h, belts 90 d), and the Health page and the
+  weekly digest say it is not set up. The same goes for weigh-ins: with Spoolman and no `upkeep.weigh_every_days`,
+  check and the digest name it.
 
 `upkeep_status` shows all three.
 
@@ -268,7 +275,7 @@ one stays at 30 and runs longer), is encoded at 30 fps for any player, and holds
 picture, or snapshots failing during the print) the completion alert says so, the job log and the event log keep it,
 and the Health page shows the last timelapse's frame count in amber.
 On every Moonraker (re)connect, jobs whose outcome happened while the warden was away are settled from Moonraker's
-print history.
+print history, with one alert per printer naming them all ("While the warden was away: …").
 
 **Queue.** Staged jobs line up per printer (`queue`, `move_job`). The warden offers the next one (phone tap, or
 `auto_start`) when the printer is idle, its bed is not occupied and nothing is already waiting: right after

@@ -119,3 +119,16 @@ def test_health_names_spools_without_a_price():
     )
     assert "S2, S6: no price, so prints on them have no cost" in page
     assert "Spool prices" not in healthpage.render(data, {"checks": {}, "version": "x"})
+
+
+def test_health_says_when_no_maintenance_is_set_up():
+    data = {
+        "ok": True,
+        "printers": {
+            "x4": {"connected": True, "klippy": "ready", "maintenance_items": 0}
+        },
+    }
+    page = healthpage.render(data, {"checks": {}, "version": "x"})
+    assert "none set up, so no reminders" in page
+    data["printers"]["x4"]["maintenance_items"] = 2
+    assert "nothing due" in healthpage.render(data, {"checks": {}, "version": "x"})

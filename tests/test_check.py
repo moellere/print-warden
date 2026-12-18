@@ -4,7 +4,7 @@ import stat
 
 import httpx
 
-from print_warden import check, config
+from print_warden import check, config, upkeep
 
 
 def _vendor(tmp_path):
@@ -38,6 +38,7 @@ def _cfg(tmp_path, **over):
         light="light.x4",
         power_device="printer",
         bed_check=config.BedCheck(camera="bed"),
+        maintenance={"nozzle": upkeep.Interval(every_hours=300)},
     )
     base = {
         "printers": {"x4": p},
@@ -60,6 +61,7 @@ def _cfg(tmp_path, **over):
         "spoolman_url": "http://spool",
         "api_token": "tok",
         "quiet_entity": "input_boolean.sleeping",
+        "upkeep": config.Upkeep(weigh_every_days=30),
     }
     base.update(over)
     return config.Config(**base)
@@ -254,3 +256,22 @@ async def test_power_entity_needs_a_known_unit(tmp_path, monkeypatch):
     assert any("power entity sensor.plug: power sensor" in r.detail for r in ok)
     bad = await _run(cfg, handler("A"))
     assert any(r.status == check.FAIL and "not in kWh/Wh/W/kW" in r.detail for r in bad)
+
+
+async def test_upkeep_that_is_not_set_up_is_named(tmp_path, monkeypatch):
+    import dataclasses
+
+    monkeypatch.setattr(check.shutil, "which", lambda name: f"/usr/bin/{name}")
+    cfg = _cfg(tmp_path, upkeep=config.Upkeep())
+    bare = dataclasses.replace(cfg.printers["x4"], maintenance={})
+    cfg = dataclasses.replace(cfg, printers={"x4": bare})
+    warns = dict(_by_status(await _run(cfg, _handler()), check.WARN))
+    assert warns["x4 upkeep"].endswith(
+        "maintenance: {nozzle: {every_hours: 300}, lubrication: {every_hours: 200}, belts: {every_days: 90}}"
+    )
+    assert "weigh_every_days unset" in warns["spoolman"]
+    assert upkeep.not_set_up({"x4": 0, "b": 2}, True, None) == [
+        "x4 maintenance",
+        "spool weigh-ins (upkeep.weigh_every_days)",
+    ]
+    assert upkeep.not_set_up({"x4": 1}, False, None) == []

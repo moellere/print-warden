@@ -9,7 +9,9 @@ finding to the phone at most once a day (outside quiet hours), and records a tap
   that. "Dried" on the phone records it.
 - Maintenance: per printer, `maintenance: {item: {every_hours: N} | {every_days: N}}`. Hours are the print time of
   finished jobs since the item was last done; days are calendar days. "Done" on the phone resets it. An item seen for
-  the first time starts counting then, so a new install does not raise everything at once.
+  the first time starts counting then, so a new install does not raise everything at once. A printer with no
+  `maintenance` block gets no reminders at all; `print-warden check`, the Health page and the digest say so and
+  offer `STARTER` (`starter_block`), printed for the operator to paste, never written.
 """
 
 from __future__ import annotations
@@ -27,6 +29,34 @@ QUEUED = ("sliced", "staged", "awaiting_approval", "approved")
 class Interval:
     every_hours: float | None = None
     every_days: float | None = None
+
+
+STARTER = {
+    "nozzle": Interval(every_hours=300),
+    "lubrication": Interval(every_hours=200),
+    "belts": Interval(every_days=90),
+}
+"""A starting point for a printer with no `maintenance` block: tune the numbers to the machine."""
+
+
+def starter_block() -> str:
+    """STARTER as one line of printers.yaml, to paste under the printer."""
+    items = ", ".join(
+        f"{k}: {{{'every_hours' if v.every_hours else 'every_days'}: {v.every_hours or v.every_days:g}}}"
+        for k, v in STARTER.items()
+    )
+    return f"maintenance: {{{items}}}"
+
+
+def not_set_up(
+    maintenance: dict[str, int], spools_tracked: bool, weigh_every_days: float | None
+) -> list[str]:
+    """Upkeep that cannot remind anyone because it is not configured: printers with no maintenance items (`maintenance`
+    maps printer -> item count), and weigh-ins while Spoolman tracks spools."""
+    out = [f"{p} maintenance" for p, n in sorted(maintenance.items()) if not n]
+    if spools_tracked and not weigh_every_days:
+        out.append("spool weigh-ins (upkeep.weigh_every_days)")
+    return out
 
 
 def parse_maintenance(raw: dict[str, Any] | None) -> dict[str, Interval]:

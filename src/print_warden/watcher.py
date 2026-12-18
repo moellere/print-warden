@@ -74,6 +74,14 @@ def completion_summary(
 
 DISCONNECT_GRACE_S = 60.0
 """How long an idle printer's Klipper may stay disconnected before it alerts."""
+OBICO_ECHOES = {
+    "obico_printcancelled": ("print_cancelled", "print_error", "klippy_shutdown", "print_cancel_requested"),
+    "obico_printpaused": ("print_paused",),
+}  # fmt: skip
+"""Obico's end-of-print and pause notices, and the warden's own events that already told the operator the same."""
+ECHO_WAIT_S = 5.0
+"""How long an Obico notice waits for the warden's own event about the same print (they arrive in either order)."""
+ECHO_WINDOW_S = 120.0
 
 
 def restart_tag(printer: str) -> str:
@@ -152,6 +160,9 @@ class PrinterWatcher:
         t.add_done_callback(self._tasks.discard)
 
     async def handle(self, ev: Event, snapshot_camera: str | None = None) -> None:
+        if ev.kind in OBICO_ECHOES and ev.alert and "echo_of" not in ev.data:
+            self._spawn(self._obico_echo(ev, snapshot_camera))
+            return
         cam = snapshot_camera or (
             "bed" if "bed" in self.p.cameras else next(iter(self.p.cameras), None)
         )
@@ -580,6 +591,26 @@ class PrinterWatcher:
         if deferred:
             await self._alert(deferred)
 
+    async def _obico_echo(self, ev: Event, cam: str | None) -> None:
+        """An Obico notice the warden already alerted on is logged, not sent again."""
+        await asyncio.sleep(ECHO_WAIT_S)
+        same = OBICO_ECHOES[ev.kind]
+        prior = next(
+            (
+                e["kind"]
+                for e in self.store.query(
+                    self.p.name, since=ev.ts - ECHO_WINDOW_S, limit=50
+                )
+                if e["kind"] in same
+            ),
+            None,
+        )
+        ev.data["echo_of"] = prior
+        if prior:
+            ev.alert = False
+            ev.message += f" (already reported as {prior})"
+        await self.handle(ev, cam)
+
     async def reconcile_jobs(self) -> None:
         """Settle jobs whose outcome happened while the warden was down or disconnected. A start in flight holds
         start_lock, so pending jobs are left alone then."""
@@ -592,6 +623,7 @@ class PrinterWatcher:
             else ("printing", *reconcile.PENDING)
         )
         jobs = self.jobs.list(self.p.name, 20, states)
+        settled: list[tuple[str, str]] = []
         history: list[dict[str, Any]] | None = []
         if any(j["state"] == "printing" for j in jobs):
             try:
@@ -629,9 +661,22 @@ class PrinterWatcher:
                         "info" if state == "done" else "warning",
                         f"{job['name']}: {note}",
                         {"job_id": job["id"], "state": state},
-                        alert=True,
+                        alert=False,
                     )
                 )
+                settled.append((state, f"{job['name']}: {note}"))
+        if settled:
+            # one alert for everything settled in this pass, not one per job
+            await self._alert(
+                Event(
+                    self.p.name,
+                    "jobs_reconciled",
+                    "warning" if any(s == "failed" for s, _ in settled) else "info",
+                    "While the warden was away: " + "; ".join(m for _, m in settled),
+                    {"count": len(settled)},
+                    alert=True,
+                )
+            )
 
     @property
     def reference_path(self) -> Path | None:

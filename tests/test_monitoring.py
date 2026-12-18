@@ -516,3 +516,61 @@ async def test_a_klipper_disconnect_mid_print_alerts_at_once(w):
         {"print_stats": {"state": "printing"}}, "notify_klippy_disconnected"
     )
     assert w.ha.alerts == ["critical"]
+
+
+def _obico(kind, sev="warning"):
+    return Event("p", kind, sev, f"Obico: {kind}", {"obico": {}}, alert=True)
+
+
+async def test_an_obico_notice_the_warden_already_sent_is_not_sent_twice(
+    w, monkeypatch
+):
+    import asyncio
+
+    monkeypatch.setattr(watcher_mod, "ECHO_WAIT_S", 0.01)
+    w.cfg = dataclasses.replace(w.cfg, alert_cooldown_s=0)
+    # the warden already reported the error; Obico's PrintCancelled for the same print is logged, not sent
+    w.store.add(Event("p", "print_error", "critical", "Move out of range", alert=True))
+    await w.handle(_obico("obico_printcancelled"))
+    await asyncio.gather(*w._tasks)
+    assert w.ha.alerts == []
+    logged = w.store.query("p", limit=1)[0]
+    assert logged["kind"] == "obico_printcancelled"
+    assert "already reported as print_error" in logged["message"]
+    # Obico first: it waits, and the warden's pause lands inside the wait
+    monkeypatch.setattr(watcher_mod, "ECHO_WAIT_S", 0.1)
+    await w.handle(_obico("obico_printpaused"))
+    w.store.add(Event("p", "print_paused", "warning", "Paused", alert=True))
+    await asyncio.gather(*w._tasks)
+    assert w.ha.alerts == []
+    # nothing from the warden about it: sent
+    monkeypatch.setattr(watcher_mod, "ECHO_WINDOW_S", -1.0)
+    await w.handle(_obico("obico_printpaused"))
+    await asyncio.gather(*w._tasks)
+    assert w.ha.alerts == ["warning"]
+
+
+async def test_jobs_settled_after_a_restart_are_one_alert(w, monkeypatch):
+    from print_warden import moonraker
+
+    w.cfg = dataclasses.replace(w.cfg, alert_cooldown_s=0)
+    a = _printing_job(w.jobs)
+    b = w.jobs.create(printer="p", name="other", remote_name="warden/b.gcode")
+    for s in ("staged", "printing"):
+        w.jobs.transition(b["id"], s, started_at=0)
+
+    async def history(base_url, limit=50):
+        return [
+            {"filename": "warden/a.gcode", "status": "cancelled", "start_time": 1},
+            {"filename": "warden/b.gcode", "status": "completed", "start_time": 1},
+        ]
+
+    monkeypatch.setattr(moonraker, "history", history)
+    await w.reconcile_jobs()
+    assert (w.jobs.get(a["id"])["state"], w.jobs.get(b["id"])["state"]) == (
+        "failed",
+        "done",
+    )
+    assert w.ha.alerts == ["warning"]
+    kinds = [e["kind"] for e in w.store.query("p", limit=5)]
+    assert kinds.count("job_reconciled") == 2
