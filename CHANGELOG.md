@@ -1,8 +1,9 @@
 # Changelog
 
-## Unreleased
+## 0.23.0
 
-**Upgrade notes:** no config changes are needed. `print-warden check` now warns about a printer with no `maintenance`
+Since 0.22.0: one alert per failure, upkeep that says when it is not set up, and a second ask for unlabelled
+prints. **Upgrade notes:** no config changes are needed. `print-warden check` now warns about a printer with no `maintenance`
 block (and prints one to paste) and about `upkeep.weigh_every_days` being unset while Spoolman is configured; both
 are warnings, not failures.
 
