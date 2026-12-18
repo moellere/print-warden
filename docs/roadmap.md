@@ -800,3 +800,40 @@ in chat could say which version runs. The Health page's release check (Phase 52)
 
 Done when: asking from chat which version the warden runs answers 0.23.0 (or later) after the update.
 
+## Phase 67 — A printer that stays down is not forgotten ✅ (build)
+
+wyolax1 shut down on 12/16 (4.2 °C against a min_temp of 5) and was still down two days later after one alert.
+
+- ✅ `nudges.down_since` reads when Klipper stopped being ready from the event log (the oldest shutdown, disconnect
+  or unreachable since the last `klippy_ready` or print start); the hourly pass records when it first saw a printer
+  down if the log has nothing.
+- ✅ `down_nudges`: down `DOWN_AFTER_S` (12 h) is raised again at most every `DOWN_EVERY_S` (24 h), never in quiet
+  hours, with the cause and hint; a shutdown with nothing printing carries Restart firmware under the restart tag
+  (withdrawn when Klipper is ready), anything else is a warning alert.
+- ✅ The Status page shows "Down for …, since …"; the weekly digest lists "Klipper down: wyolax1 (2 d)".
+  `/healthz` is unchanged.
+
+Done when: wyolax1's shutdown is raised again the next day instead of going quiet.
+
+## Phase 68 — Restart when the room is warm ✅ (build)
+
+- ✅ Per-printer `room_sensor` (Home Assistant temperature, °C or °F): a `cold_room` shutdown's message and event
+  carry the room's reading (`room_c`). `print-warden check` confirms the entity exists.
+- ✅ A printer shut down as `cold_room`, still shut down and not printing, whose room reads `WARM_MARGIN_C` (3 °C)
+  above the heater's `min_temp` gets one "the room is warm now" prompt per shutdown with Restart firmware; the tap
+  is the same FIRMWARE_RESTART with the same refusals. The warden never restarts on its own.
+
+Done when: wyolax1 comes back with one tap after the Wyola room warms up.
+
+## Phase 69 — One Setup checklist ✅ (build)
+
+Every month in `printer_stats` showed $0 and 0 kWh: no spool has a price and no printer has `print_w`.
+
+- ✅ `setup_gaps.gaps`: no maintenance block, no `power_entity`/`print_w`, kWh with no energy price, no weigh-ins,
+  unpriced spools, a cold-room printer with no `room_sensor`; each with why it matters and the line to add.
+- ✅ The Health page's **Setup** card (absent when nothing is missing), `upkeep_status`'s `setup`, and
+  `print-warden check`'s `setup` warnings (power and energy price; it already named maintenance and weigh-ins).
+  Never writes config.
+
+Done when: after setup, a garagex4 print shows a real cost and an estimated kWh.
+

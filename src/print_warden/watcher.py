@@ -21,6 +21,7 @@ from . import (
     failures,
     footprint,
     moonraker,
+    nudges,
     outcome,
     park,
     phase,
@@ -186,6 +187,13 @@ class PrinterWatcher:
             and cam
         ):
             await self._snap(cam, self.job_dir, f"L{ev.data.get('layer', 0):05d}")
+        if (
+            ev.kind == "klippy_shutdown"
+            and ev.data.get("cause") == "cold_room"
+            and (room := await self.room_c()) is not None
+        ):
+            ev.data["room_c"] = room
+            ev.message += f" Room {room:g} °C."
         if ev.kind == "print_paused" and (at := self._cancel_at()):
             ev.message += f"; cancels itself at {at} unless resumed"
         if ev.alert and cam:
@@ -1061,6 +1069,16 @@ class PrinterWatcher:
             image=f"{self.cfg.public_url}/files/{ev.snapshot}" if ev.snapshot else None,
             tag=restart_tag(self.p.name),
         )
+
+    async def room_c(self) -> float | None:
+        """The `room_sensor` reading in °C, or None with no sensor or no reading."""
+        if not (self.ha and self.p.room_sensor):
+            return None
+        st = await self.ha.state_full(self.p.room_sensor)
+        if not st:
+            return None
+        unit = (st.get("attributes") or {}).get("unit_of_measurement")
+        return nudges.celsius(st.get("state"), unit)
 
     async def _snap(self, cam: str, into: Path | None, name: str | None) -> Path | None:
         try:

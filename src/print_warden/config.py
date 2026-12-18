@@ -106,6 +106,9 @@ class Printer:
     idle_w: float | None = None
     """Draw while heating and waiting (start to finish, outside the print time) for the same estimate."""
     spool_scale_entity: str | None = None
+    room_sensor: str | None = None
+    """A Home Assistant temperature sensor in the printer's room: cold-room shutdowns quote it, and a warm room
+    offers the restart."""
     maintenance: dict[str, Interval] = field(default_factory=dict)
     cool_after_error_s: float = 120.0
     """How long after a print stops with an error the warden waits before switching off heaters still on."""
@@ -386,7 +389,7 @@ _PRINTER = {
     "slicer": {"machine": None, "processes": ANY, "filaments": ANY},
     "auto_start": None, "auto_start_hours": None, "finish_window": None, "power_device": None,
     "track_spool_usage": None, "purge_zone": None, "power_entity": None, "spool_scale_entity": None,
-    "print_w": None, "idle_w": None,
+    "print_w": None, "idle_w": None, "room_sensor": None,
     "bed_check": {"camera": None, "region": None, "threshold": None, "min_agreements": None, "pose": _POSE,
                   "rehome_y": None},
     "maintenance": {ANY: {"every_hours": None, "every_days": None}},
@@ -498,6 +501,7 @@ def load(path: str | Path) -> Config:
             print_w=_watts(name, "print_w", p.get("print_w")),
             idle_w=_watts(name, "idle_w", p.get("idle_w")),
             spool_scale_entity=p.get("spool_scale_entity") or None,
+            room_sensor=p.get("room_sensor") or None,
             maintenance=parse_maintenance(p.get("maintenance")),
         )
     ha = None

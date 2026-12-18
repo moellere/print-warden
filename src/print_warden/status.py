@@ -158,6 +158,12 @@ def render(
             rows.append(
                 f'<p class="{cls}">{label}: {_e(str(sd["cause"]).replace("_", " "))} — {_e(sd["hint"])}</p>'
             )
+        if p.get("down_since"):
+            t = float(p["down_since"])
+            rows.append(
+                f'<p class="bad">Down for {_e(nudges.ago(time.time() - t))}, since '
+                f"{_e(datetime.fromtimestamp(t).astimezone().strftime('%m/%d %H:%M'))}</p>"
+            )
         prog = p.get("progress_pct")
         if prog is not None:
             rows.append(

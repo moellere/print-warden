@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+**Upgrade notes:** no config changes are needed. `room_sensor` is a new optional printer key (a Home Assistant
+temperature sensor); the Health page's new Setup card lists what else is worth adding. The weekly digest gains a
+"Klipper down" line.
+
+- **A printer that stays down is not forgotten** (Phase 67): Klipper down 12 hours is raised again daily (never in
+  quiet hours) with the cause and, for an idle shutdown, the Restart firmware button; the Status page says how long
+  a printer has been down and the digest lists it.
+- **Restart when the room is warm** (Phase 68): with a `room_sensor`, a cold-room shutdown quotes the room's
+  temperature, and once the room is 3 °C above `min_temp` one prompt offers the restart.
+- **One Setup checklist** (Phase 69): the Health page, `upkeep_status` and `print-warden check` list what is not
+  configured (power, energy price, prices, maintenance, weigh-ins, room sensors), each with the line to add.
+
 ## 0.24.0
 
 Since 0.23.0: a nudge for a forgotten bed, stats that tell the truth, and the deployed version from chat. **Upgrade notes:** no config changes are needed. Failure stats now leave out sign-off cubes and read unlabelled

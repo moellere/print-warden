@@ -196,6 +196,25 @@ def _services(s: dict[str, Any]) -> str:
     )
 
 
+def _setup(gaps: list[dict[str, str]]) -> str:
+    """The Setup checklist: what is not configured, each with the line to paste. Nothing when all is set up."""
+    if not gaps:
+        return ""
+    rows = "".join(
+        _row(
+            g["item"],
+            f'{_e(g["why"])}<br><code class="mute">{_e(g["fix"])}</code>',
+            "warn",
+        )
+        for g in gaps
+    )
+    return (
+        '<section class="card"><h2>Setup</h2>'
+        '<p class="mute">Not configured yet; the line goes in printers.yaml (or where it says), then restart.</p>'
+        f"<table>{rows}</table></section>"
+    )
+
+
 def render(
     data: dict[str, Any],
     services: dict[str, Any],
@@ -221,5 +240,5 @@ def render(
             if data.get("ok")
             else '<p class="bad">A printer is not connected.</p>'
         )
-        + f'<div class="grid">{cards}{_services(services)}</div></main></body></html>'
+        + f'<div class="grid">{cards}{_services(services)}{_setup(data.get("setup") or [])}</div></main></body></html>'
     )

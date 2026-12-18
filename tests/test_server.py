@@ -1622,6 +1622,78 @@ async def test_a_forgotten_bed_and_an_old_job_are_asked_about(
     assert await server.queue_nudges(now + 25 * 3600) == 1
 
 
+async def test_a_printer_left_down_is_raised_daily_and_a_warm_room_offers_the_restart(
+    clean_queues, monkeypatch
+):
+    from print_warden.events import Event
+    from print_warden.watcher import PrinterWatcher
+
+    async def calm(self):
+        return False
+
+    prompts, alerts = [], []
+
+    async def notify(title, message, actions, image=None, tag=None, **kw):
+        prompts.append((title, tag))
+        return True
+
+    async def alert(printer, severity, title, message, url=None):
+        alerts.append((printer, title))
+        return True
+
+    monkeypatch.setattr(PrinterWatcher, "quiet", calm)
+    monkeypatch.setattr(server.HA, "notify_actionable", notify)
+    monkeypatch.setattr(server.HA, "alert", alert)
+    msg = "MCU 'mcu' shutdown: ADC out of range\nSensor 'extruder' temperature 4.174 not in range 5.000:250.000"
+    t0 = time.time()
+    w, q = server.WATCHERS["testp"], server.WATCHERS["testq"]
+    for n in ("testp", "testq"):
+        server.STORE.add(Event(n, "klippy_ready", "info", "Klipper ready", ts=t0 - 1))
+        for k in ("down_nudge", "warm_asked", "down_seen"):
+            server.JOBS.kv_delete(f"{k}:{n}")
+    server.STORE.add(
+        Event("testp", "klippy_shutdown", "warning", msg, {"cause": "cold_room"}, ts=t0)
+    )
+    server.STORE.add(Event("testq", "moonraker_unreachable", "warning", "gone", ts=t0))
+    w.mr.connected, q.mr.connected = True, False
+    w.mr.state = {"webhooks": {"state": "shutdown", "state_message": msg}}
+    room = {"c": 2.0}
+
+    async def room_c():
+        return room["c"]
+
+    monkeypatch.setattr(w, "room_c", room_c)
+    try:
+        h = 3600
+        assert server._down_since("testp", t0 + h) == t0
+        assert await server.down_nudges(t0 + h) == 0  # not 12 h yet
+        assert await server.down_nudges(t0 + 13 * h) == 2
+        assert prompts[-1] == (
+            "testp: Klipper down for 13 h",
+            "print_warden_restart_testp",
+        )
+        assert alerts[-1] == (
+            "testq",
+            "testq: Klipper down for 13 h",
+        )  # unreachable: no button
+        assert await server.down_nudges(t0 + 14 * h) == 0  # once a day
+        room["c"] = 9.0
+        assert await server.down_nudges(t0 + 15 * h) == 1
+        assert prompts[-1] == (
+            "testp: the room is warm now",
+            "print_warden_restart_testp",
+        )
+        assert await server.down_nudges(t0 + 16 * h) == 0  # asked once per shutdown
+        assert await server.down_nudges(t0 + 40 * h) == 2
+        assert prompts[-1][0] == "testp: Klipper down for 40 h"
+    finally:
+        _ready_printer("testp")
+        _ready_printer("testq")
+        for n in ("testp", "testq"):
+            server.STORE.add(Event(n, "klippy_ready", "info", "Klipper ready"))
+    assert server._down_since("testp", time.time()) is None
+
+
 def test_sign_off_cubes_stay_out_of_the_failure_stats(clean_queues):
     before = {r["quality"]: r for r in server.printer_stats(days=1)["by_quality"]}
     j = server.JOBS.create(

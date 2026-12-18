@@ -59,6 +59,7 @@ from . import (
     retention,
     rules,
     schedule,
+    setup_gaps,
     signin,
     signoffpage,
     slicer,
@@ -2881,11 +2882,27 @@ def health_data() -> dict[str, Any]:
     return report
 
 
+def _cold_printers(now: float) -> set[str]:
+    """Printers with a cold-room shutdown in the last 90 days."""
+    return {
+        n
+        for n in WATCHERS
+        if any(
+            ev["kind"] == "klippy_shutdown"
+            and (ev.get("data") or {}).get("cause") == "cold_room"
+            for ev in STORE.query(n, since=now - 90 * 86400, limit=500)
+        )
+    }
+
+
 async def health_page(request: Request) -> HTMLResponse:
     services = await _services()
     data = health_data()
     for n, p in data["printers"].items():
         p["clock_skew_s"] = (services.get("skew") or {}).get(n)
+    data["setup"] = setup_gaps.gaps(
+        CFG, services.get("unpriced") or [], _cold_printers(time.time())
+    )
     return HTMLResponse(
         healthpage.render(
             data,
@@ -2928,6 +2945,7 @@ async def status_data() -> dict[str, Any]:
             (j["name"] for j in JOBS.list(n, 10, states=("awaiting_approval",))), None
         )
         p["bed_since"] = BED.state(n)["since"]
+        p["down_since"] = _down_since(n, time.time())
     up = await upkeep_report()
     report["reorder"], report["drying"] = up["reorder"], up["drying"]
     report["forecast"] = up.get("forecast") or []
@@ -4071,6 +4089,7 @@ async def upkeep_report(now: float | None = None) -> dict[str, Any]:
                 )
         except httpx.HTTPError as e:
             out["spoolman_error"] = str(e) or type(e).__name__
+    out["setup"] = setup_gaps.gaps(CFG, out["unpriced"], _cold_printers(now))
     return out
 
 
@@ -4333,8 +4352,9 @@ async def digest_tick(now: float | None = None, force: bool = False) -> str | No
 
 
 async def _digest(now: float) -> dict[str, Any]:
+    down = {n: now - t for n in WATCHERS if (t := _down_since(n, now)) is not None}
     return digest.summary(
-        JOBS.since(now - digest.WEEK_S), await upkeep_report(now), now
+        JOBS.since(now - digest.WEEK_S), await upkeep_report(now), now, down
     )
 
 
@@ -4421,6 +4441,91 @@ async def queue_nudges(now: float | None = None) -> int:
     return sent
 
 
+DOWN_LOOKBACK_S = 30 * 86400
+
+
+def _down_since(n: str, now: float) -> float | None:
+    """When Klipper on `n` stopped being ready (None while it is ready): from the event log, else when the hourly
+    pass first saw it down."""
+    st = _w(n).status()
+    if st.get("moonraker_connected") and st.get("klippy") == "ready":
+        return None
+    seen = JOBS.kv_get(f"down_seen:{n}")
+    return nudges.down_since(
+        STORE.query(n, since=now - DOWN_LOOKBACK_S, limit=500)
+    ) or (float(seen) if seen else None)
+
+
+def _restartable(n: str) -> bool:
+    active = JOBS.find_active(n)
+    return _w(n).status().get("klippy") == "shutdown" and not (
+        active and active["state"] == "printing"
+    )
+
+
+async def down_nudges(now: float | None = None) -> int:
+    """`nudges`: a printer whose Klipper has been down `DOWN_AFTER_S` is raised again daily, with Restart firmware
+    when that is allowed; a cold-room shutdown whose `room_sensor` reads warm again is offered the restart once.
+    Never in quiet hours. Returns how many were sent."""
+    now = time.time() if now is None else now
+    if not HA:
+        return 0
+    quiet = bool(WATCHERS) and await next(iter(WATCHERS.values())).quiet()
+    sent = 0
+    for n, w in WATCHERS.items():
+        since = _down_since(n, now)
+        if since is None:
+            JOBS.kv_delete(f"down_seen:{n}")
+            continue
+        if not JOBS.kv_get(f"down_seen:{n}"):
+            JOBS.kv_set(f"down_seen:{n}", str(since))
+        if quiet:
+            continue
+        st = w.status()
+        sd = _last_shutdown(n, now)
+        restart = _restartable(n)
+        room = await w.room_c()
+        actions = [(f"PRINT_WARDEN_RESTART_{n}", "Restart firmware")]
+        low = rules.min_temp(st.get("klippy_message") or "")
+        if (
+            sd
+            and sd["cause"] == "cold_room"
+            and restart
+            and nudges.warm_enough(room, low)
+            and JOBS.kv_get(f"warm_asked:{n}") != str(since)
+        ):
+            await HA.notify_actionable(
+                f"{n}: the room is warm now",
+                f"The room reads {room:g} °C, {nudges.WARM_MARGIN_C:g} °C or more above the {low:g} °C min_temp; "
+                f"Klipper has been shut down {nudges.ago(now - since)}. Restart it once the printer is safe.",
+                actions,
+                tag=restart_tag(n),
+            )
+            JOBS.kv_set(f"warm_asked:{n}", str(since))
+            JOBS.kv_set(f"down_nudge:{n}", str(now))
+            sent += 1
+            continue
+        last = JOBS.kv_get(f"down_nudge:{n}")
+        if not nudges.down_reminder_due(since, float(last) if last else None, now):
+            continue
+        if sd:
+            why = f"{sd['cause'].replace('_', ' ')}: {sd['hint']}."
+        elif not st.get("moonraker_connected"):
+            why = "Moonraker is unreachable."
+        else:
+            why = f"Klipper is {st.get('klippy') or 'not ready'}."
+        if room is not None:
+            why += f" Room {room:g} °C."
+        title = f"{n}: Klipper down for {nudges.ago(now - since)}"
+        if restart:
+            await HA.notify_actionable(title, why, actions, tag=restart_tag(n))
+        else:
+            await HA.alert(n, "warning", title, why)
+        JOBS.kv_set(f"down_nudge:{n}", str(now))
+        sent += 1
+    return sent
+
+
 async def upkeep_loop(interval_s: float = 3600) -> None:
     """Hourly: upkeep alerts, and a fresh look at queues held for cheaper power (prices move by the hour)."""
     while True:
@@ -4438,6 +4543,7 @@ async def upkeep_loop(interval_s: float = 3600) -> None:
             digest_tick,
             outcome_followups,
             queue_nudges,
+            down_nudges,
             version_tick,
         ):
             try:
@@ -4456,8 +4562,8 @@ async def upkeep_loop(interval_s: float = 3600) -> None:
 @mcp.tool()
 async def upkeep_status() -> dict[str, Any]:
     """Filament and maintenance: materials whose Spoolman stock minus the queue is under upkeep.reorder_below_g,
-    loaded spools due for drying (upkeep.dry_after_days), and each printer's maintenance items with hours/days since
-    they were last done and whether they are due."""
+    loaded spools due for drying (upkeep.dry_after_days), each printer's maintenance items with hours/days since
+    they were last done and whether they are due, and `setup`: what is not configured yet, each with the line to add."""
     return await upkeep_report()
 
 

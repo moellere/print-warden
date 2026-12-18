@@ -22,7 +22,7 @@ import aiomqtt
 import httpx
 import yaml
 
-from . import config, energy, sim, upkeep
+from . import config, energy, setup_gaps, sim, upkeep
 from .slicer import flatten, search_dirs
 
 OK, WARN, FAIL = "ok", "warn", "fail"
@@ -247,6 +247,8 @@ async def _home_assistant(c: httpx.AsyncClient, cfg: config.Config) -> list[Resu
     for p in cfg.printers.values():
         if p.light:
             entities.append((f"{p.name} light", p.light))
+        if p.room_sensor:
+            entities.append((f"{p.name} room sensor", p.room_sensor))
     services: set[str] | None = None
     for label, entity in entities:
         if label == "notify service":
@@ -316,6 +318,16 @@ async def _spoolman(c: httpx.AsyncClient, cfg: config.Config) -> list[Result]:
             )
         )
     return out
+
+
+def _setup(cfg: config.Config) -> list[Result]:
+    """The Setup checklist's energy lines (maintenance and weigh-ins are checked above; prices and room sensors need
+    the running warden, so the Health page has them)."""
+    return [
+        Result(WARN, "setup", f"{g['item']}: {g['why']}; {g['fix']}")
+        for g in setup_gaps.gaps(cfg)
+        if g["item"].endswith(" power") or g["item"] == "energy price"
+    ]
 
 
 def _upkeep(p: config.Printer) -> list[Result]:
@@ -396,6 +408,7 @@ async def run(
             results += _profiles(cfg, p)
             results += await _printer(c, p)
             results += _upkeep(p)
+        results += _setup(cfg)
         results += _snapshot(cfg)
         results += await _home_assistant(ha_c, cfg)
         results += await _spoolman(c, cfg)
