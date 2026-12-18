@@ -687,3 +687,15 @@ alert.
 - ✅ The Health page's update hint for a source build names it.
 
 Done when: covomv moves to the next release with one command.
+
+## Phase 59 — Cold rooms and a Restart button ✅ (build)
+
+- ✅ An ADC-out-of-range shutdown on an idle printer whose reading sits within 10 °C under `min_temp` is `cold_room`
+  (warning): lower `min_temp` or warm the room. A hot extruder that drops, or a reading far out of range, stays
+  `thermistor_out_of_range`. wyolax1 shut down this way on 12/07 and 12/16 (4.2 °C against 5).
+- ✅ A shutdown with no print running sends its alert as a prompt with **Restart firmware**: a tap sends
+  FIRMWARE_RESTART, refused unless Klipper is still shut down and nothing prints. Withdrawn when Klipper is ready.
+  No MCP tool restarts firmware.
+
+Done when: wyolax1's next cold shutdown reads as a cold room and one tap brings Klipper back.
+

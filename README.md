@@ -20,6 +20,7 @@ alerts fanned out through one Home Assistant webhook. Exposes an MCP server (Str
 | Cancel or resume a running print | a human: at the printer, or the Cancel / Resume button on a warden notification for that job (no MCP tool can) |
 | Cancel a print left paused | the warden, once it has been paused `policy.paused_cancel_minutes` (default 30; `0` never) with no Resume |
 | Heaters off after a failed print | the warden: with every cancel it sends, and when a cancelled or errored print still heats an idle printer 2 minutes later |
+| Restart Klipper after a shutdown | a human: the **Restart firmware** button on an idle printer's shutdown alert (no MCP tool can) |
 | Power off | a human |
 
 Printers with a `power_device` (the X1's Sonoff) are powered on at start and Klipper is coaxed to ready with
@@ -47,7 +48,11 @@ discovered from Moonraker's object list on each (re)subscribe:
 - **Klipper shutdowns** are classified (thermal runaway, heater not heating, thermistor out of range, MCU comms lost,
   timer too close, TMC driver error, move out of range) with what to check. A shutdown while the printer's
   `power_device` reads off is expected (a USB-backfed board stalls without mains) and is logged at info without an
-  alert; the next start powers the printer on and restarts Klipper.
+  alert; the next start powers the printer on and restarts Klipper. A reading just under a heater's `min_temp` on an
+  idle printer is a **cold room** (an unheated house in winter), not a wiring fault: a warning that says to lower
+  `min_temp` in printer.cfg or warm the room. A shutdown with no print running carries a **Restart firmware** button
+  (FIRMWARE_RESTART through Moonraker, only while Klipper is still shut down and nothing prints); the prompt is
+  withdrawn once Klipper is ready.
 
 At layer `first_layer_check` (default 2; 0 disables) the phone gets the nozzle camera frame with **Looks good** /
 **Cancel print**. When Obico pauses a print the phone gets **Resume** / **Cancel print**. Both are bound to the job:

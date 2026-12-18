@@ -79,7 +79,7 @@ from .ha_events import watch_notification_actions
 from .jobs import JobStore
 from .remote import BrowserLogin, RemoteGate, TokenChecker, install_tool_gate
 from .spoolman import Spoolman
-from .watcher import PrinterWatcher
+from .watcher import PrinterWatcher, restart_tag
 
 log = logging.getLogger("print_warden")
 CFG = config.load(os.environ.get("PRINT_WARDEN_CONFIG", "printers.yaml"))
@@ -1830,6 +1830,8 @@ async def _handle_action(action: str, data: dict[str, Any], via: str) -> str | N
                 )
                 if HA:
                     await HA.clear_notification(f"print_warden_validate_{pid}")
+        elif verb == "RESTART":
+            await restart_firmware(job_id, via)
         elif verb in ("CANCEL", "RESUME"):
             res = await print_control(job_id, verb.lower(), via)
             if not res["done"]:
@@ -1862,6 +1864,7 @@ _LABELS = {
     "WEIGH": "Weighed",
     "CANCEL": "Cancel",
     "RESUME": "Resume",
+    "RESTART": "Restart firmware",
 }
 
 
@@ -1904,7 +1907,7 @@ def _undo_why(e: dict[str, Any]) -> str | None:
             return "a print has started since" if started else None
     except (KeyError, ValueError):
         return "the job is gone"
-    return "can't be undone" if verb in ("START", "CANCEL", "RESUME") else ""
+    return "can't be undone" if verb in ("START", "CANCEL", "RESUME", "RESTART") else ""
 
 
 async def _undo(e: dict[str, Any], via: str) -> None:
@@ -2449,6 +2452,33 @@ def label_print(
         "LABEL", job_id, choice, f"{job['name']} on {job['printer']}", labelled_by
     )
     return {k: job[k] for k in ("id", "name", "state", "outcome", "outcome_reason")}
+
+
+async def restart_firmware(printer: str, who: str) -> None:
+    """FIRMWARE_RESTART for an operator's tap on a shutdown alert: only while Klipper is shut down and no print is
+    running, so a stale button cannot restart a printer that has moved on."""
+    w = _w(printer)
+    state = await moonraker.klippy_state(w.p.moonraker)
+    if state != "shutdown":
+        raise ValueError(
+            f"Klipper on {printer} is {state}, not shut down: nothing to restart"
+        )
+    active = JOBS.find_active(printer)
+    if active and active["state"] == "printing":
+        raise ValueError(f"{active['name']} is printing on {printer}")
+    await moonraker.firmware_restart(w.p.moonraker)
+    STORE.add(
+        Event(
+            printer,
+            "firmware_restart",
+            "info",
+            f"FIRMWARE_RESTART ({who})",
+            {"by": who},
+            alert=False,
+        )
+    )
+    if HA:
+        await HA.clear_notification(restart_tag(printer))
 
 
 async def print_control(job_id: str, action: str, who: str) -> dict[str, Any]:

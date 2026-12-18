@@ -72,6 +72,11 @@ def completion_summary(
     return ", ".join(parts)
 
 
+def restart_tag(printer: str) -> str:
+    """The notification tag of a printer's Restart firmware prompt."""
+    return f"print_warden_restart_{printer}"
+
+
 class PrinterWatcher:
     def __init__(
         self,
@@ -208,9 +213,20 @@ class PrinterWatcher:
                         frames, job, ev if deferred else None, self.snap_failed
                     )
                 )
+        # an idle printer's shutdown (no print settled by it): the alert carries a Restart firmware button instead
+        restart = (
+            ev.kind == "klippy_shutdown"
+            and ev.alert
+            and job is None
+            and self.ha is not None
+        )
         self.store.add(ev)
-        if ev.alert and not deferred:
+        if ev.alert and not deferred and not restart:
             await self._alert(ev)
+        if restart:
+            self._spawn(self._restart_prompt(ev))
+        elif ev.kind == "klippy_ready" and self.ha:
+            self._spawn(self.ha.clear_notification(restart_tag(self.p.name)))
         if ev.kind == "first_layer_check":
             self._spawn(self._first_layer_prompt(ev))
         elif ev.kind == "obico_failure" and (
@@ -944,6 +960,18 @@ class PrinterWatcher:
             ],
             image=image,
             tag=f"print_warden_pause_{job['id']}",
+        )
+
+    async def _restart_prompt(self, ev: Event) -> None:
+        """Klipper shut down with no print running: the alert, with a Restart firmware button. A tap is a person
+        deciding the printer is safe; the warden never restarts it on its own. Withdrawn once Klipper is ready."""
+        assert self.ha
+        await self.ha.notify_actionable(
+            f"{self.p.name}: Klipper shut down",
+            ev.message,
+            [(f"PRINT_WARDEN_RESTART_{self.p.name}", "Restart firmware")],
+            image=f"{self.cfg.public_url}/files/{ev.snapshot}" if ev.snapshot else None,
+            tag=restart_tag(self.p.name),
         )
 
     async def _snap(self, cam: str, into: Path | None, name: str | None) -> Path | None:

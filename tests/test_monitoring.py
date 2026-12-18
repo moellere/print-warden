@@ -466,3 +466,28 @@ async def test_the_cooling_grace_is_per_printer_and_records_who_cooled(
     assert slept[-1] == 90 and mr_calls == ["heaters_off"]
     cooled = json.loads(w.jobs.kv_get("cooled_by:p"))
     assert (cooled["by"], cooled["kind"]) == ("the printer", "print_cancelled")
+
+
+async def test_an_idle_shutdown_offers_a_restart_withdrawn_when_ready(w):
+    st = {"webhooks": {"state_message": "Shutdown due to webhooks request"}}
+    await w._on_update(st, "notify_klippy_shutdown")
+    for t in list(w._tasks):
+        await t
+    assert w.ha.alerts == []  # the prompt is the alert
+    _, actions, _, tag = w.ha.prompts[-1]
+    assert actions == ["PRINT_WARDEN_RESTART_p"] and tag == "print_warden_restart_p"
+    await w._on_update({}, "notify_klippy_ready")
+    for t in list(w._tasks):
+        await t
+    assert "print_warden_restart_p" in w.ha.cleared
+
+
+async def test_a_shutdown_mid_print_alerts_without_a_restart_button(w):
+    _printing_job(w.jobs)
+    st = {
+        "webhooks": {"state_message": "Lost communication with MCU 'mcu'"},
+        "print_stats": {"state": "printing"},
+    }
+    await w._on_update(st, "notify_klippy_shutdown")
+    assert "critical" in w.ha.alerts
+    assert not [p for p in w.ha.prompts if p[3] == "print_warden_restart_p"]

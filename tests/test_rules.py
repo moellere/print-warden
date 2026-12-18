@@ -345,3 +345,23 @@ def test_garagex4_layers_are_counted_past_its_start_macro():
         2.84,
         3.08,
     ] and checks == [0.44]
+
+
+def test_a_cold_room_is_not_a_wiring_fault():
+    from print_warden.rules import cold_room
+
+    msg = (
+        "MCU 'mcu' shutdown: ADC out of range\n\nSensor 'extruder' temperature 4.174 not in range "
+        "5.000:250.000"
+    )  # fmt: skip  (wyolax1, 12/16, idle in an unheated house)
+    assert cold_room(msg, printing=False)
+    assert not cold_room(msg, printing=True)  # a hot extruder that drops is the wiring
+    assert not cold_room(
+        msg.replace("4.174", "-251.3"), printing=False
+    )  # open thermistor
+    assert not cold_room("MCU 'mcu' shutdown: ADC out of range", printing=False)
+    r = RuleEngine("p", Rules())
+    st = {"webhooks": {"state_message": msg}, "print_stats": {"state": "standby"}}
+    ev = r.evaluate(st, "notify_klippy_shutdown", now=1000)[0]
+    assert ev.data["cause"] == "cold_room" and ev.severity == "warning"
+    assert "min_temp" in ev.message and "wiring fault" in ev.message

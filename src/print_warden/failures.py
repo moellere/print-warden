@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from .rules import SHUTDOWN_CAUSES, UNKNOWN_HINT
+from .rules import COLD_ROOM_HINT, SHUTDOWN_CAUSES, UNKNOWN_HINT
 
 # gcode errors Klipper reports without shutting down -> (cause, what to check). First match wins.
 ERROR_CAUSES: tuple[tuple[str, str, str], ...] = (
@@ -61,7 +61,9 @@ ERROR_CAUSES: tuple[tuple[str, str, str], ...] = (
         "the printer could not read the gcode file: re-upload it (Reprint does)",
     ),
 )
-HINTS = {cause: hint for _, cause, hint in (*ERROR_CAUSES, *SHUTDOWN_CAUSES)}
+HINTS = {cause: hint for _, cause, hint in (*ERROR_CAUSES, *SHUTDOWN_CAUSES)} | {
+    "cold_room": COLD_ROOM_HINT
+}
 
 
 def classify(text: str) -> tuple[str, str]:
