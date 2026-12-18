@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import time
 from typing import Any
 
@@ -71,6 +72,26 @@ MAINS_OFF_HINT = (
     "mains was off, so the board ran on USB backfeed and its link stalled; "
     "the next start powers it on and restarts Klipper"
 )
+
+
+COLD_ROOM_HINT = (
+    "the room is colder than a heater's min_temp, not a wiring fault: lower min_temp in printer.cfg (0 is safe for "
+    "the extruder and bed) or warm the room, then restart the firmware"
+)
+COLD_MARGIN_C = 10.0
+"""A reading this far below min_temp, on an idle printer, is the room; further below is an open thermistor."""
+SHUTDOWN_HINTS["cold_room"] = COLD_ROOM_HINT
+_OUT_OF_RANGE = re.compile(r"temperature (-?[\d.]+) not in range (-?[\d.]+):")
+
+
+def cold_room(message: str, printing: bool) -> bool:
+    """Klipper's ADC-out-of-range shutdown on an idle printer whose reading sits just under min_temp: a cold room
+    (an unheated house in winter), not an open or shorted thermistor (which reads far out of range)."""
+    m = _OUT_OF_RANGE.search(message.lower())
+    if printing or not m:
+        return False
+    temp, low = float(m[1]), float(m[2])
+    return low - COLD_MARGIN_C <= temp < low
 
 
 def classify_shutdown(message: str) -> tuple[str, str]:
@@ -190,20 +211,28 @@ class RuleEngine:
                 )
             )
         if signal == "notify_klippy_disconnected":
+            # a FIRMWARE_RESTART disconnects Klipper for seconds: idle, the watcher alerts only if it stays gone
+            printing = state in ("printing", "paused")
             out.append(
                 self._ev(
                     "klippy_disconnected",
-                    "critical",
+                    "critical" if printing else "info",
                     "Klipper disconnected from Moonraker",
+                    alert=printing,
+                    printing=printing,
                 )
             )
         elif signal == "notify_klippy_shutdown":
             msg = st.get("webhooks", {}).get("state_message", "") or ""
             cause, hint = classify_shutdown(msg)
+            if cause == "thermistor_out_of_range" and cold_room(
+                msg, state in ("printing", "paused")
+            ):
+                cause, hint = "cold_room", COLD_ROOM_HINT
             out.append(
                 self._ev(
                     "klippy_shutdown",
-                    "critical",
+                    "warning" if cause == "cold_room" else "critical",
                     f"Klipper shutdown ({cause.replace('_', ' ')}): {hint}. {msg[:200]}",
                     cause=cause,
                     state_message=msg[:500],

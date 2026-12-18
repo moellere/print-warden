@@ -77,6 +77,7 @@ Names and argument names; `?` marks an optional argument. Result fields are only
 | `offer_next` | `printer` |
 | `operator_answer` | `prompt_id` |
 | `plan_week` | — |
+| `price_spool` | `spool`, `price`, `priced_by` |
 | `print_history` | `printer?`, `days?`, `state?` |
 | `print_status` | `printer?` |
 | `printer_health` | `printer`, `accept?` |
@@ -231,6 +232,7 @@ The `action` of every button the warden sends is `PRINT_WARDEN_<VERB>_<argument>
 | `MAINT` |
 | `DRIED` |
 | `VALIDATE` |
+| `RESTART` |
 | `CANCEL` |
 | `RESUME` |
 

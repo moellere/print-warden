@@ -1,7 +1,8 @@
 """`/spools`: the spool inventory from a browser, behind the same token as `/mcp`, with the forms of `/stage`.
 
-What is loaded where and what is on the shelf (code, name, grams left, last weighed), then four forms: register a
-new spool, weigh one, swap a printer's spool, retire an empty one. Each posts with the page's CSRF token and comes
+What is loaded where and what is on the shelf (code, name, grams left, last weighed, and "no price" where Spoolman has
+none, since prints on such a spool get no cost), then five forms: register a new spool, weigh one, swap a printer's
+spool, set a spool's price, retire an empty one. Each posts with the page's CSRF token and comes
 back to the page with the result. It never touches a print.
 """
 
@@ -33,7 +34,13 @@ def render(
         weighed = s.get("weighed_days")
         return (
             f"<tr><td>{_e(s['code'])} {_e(s.get('name') or s.get('material'))}"
-            f' <span class="mute">{_e(where)}</span></td>'
+            f' <span class="mute">{_e(where)}</span>'
+            + (
+                ' <span class="warn">no price</span>'
+                if s.get("price_per_g") is None
+                else ""
+            )
+            + "</td>"
             f'<td class="r">{_e(round(float(s.get("remaining_g") or 0)))} g'
             f' <span class="mute">{"weighed " + format(weighed, ".0f") + " d ago" if weighed is not None else "not weighed"}</span></td></tr>'
         )
@@ -72,6 +79,11 @@ def render(
 <label>New spool code<input name="spool" placeholder="S12" required></label></div>
 <label>Outgoing spool on the scale, g (optional)<input type="number" name="outgoing_gross_g" min="0"></label>
 <button type="submit">Swap</button></form></section>
+<section class="card"><h2>Set a spool's price</h2>
+<form method="post" action="{_action("/spools/price", token)}">{hidden}
+<div class="row"><label>Spool code<input name="spool" placeholder="S12" required></label>
+<label>Price paid for the spool<input type="number" name="price" step="0.01" min="0.01" required></label></div>
+<button type="submit">Set price</button></form></section>
 <section class="card"><h2>Retire an empty spool</h2>
 <form method="post" action="{_action("/spools/retire", token)}">{hidden}
 <label>Spool code<input name="spool" placeholder="S12" required></label>

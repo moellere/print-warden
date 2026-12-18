@@ -1506,3 +1506,36 @@ async def test_the_plan_reads_the_price_forecast(monkeypatch, clean_queues, read
     assert row["start"] >= hour + 2 * 3600 and row["waits"].startswith("cheaper power")
     await server.plan_week()
     assert reads == ["sensor.price"]  # cached
+
+
+async def test_a_restart_tap_needs_klipper_shut_down_and_nothing_printing(
+    clean_queues, monkeypatch
+):
+    from print_warden import moonraker
+
+    state, restarts = {"s": "ready"}, []
+
+    async def klippy_state(base):
+        return state["s"]
+
+    async def firmware_restart(base):
+        restarts.append(base)
+
+    monkeypatch.setattr(moonraker, "klippy_state", klippy_state)
+    monkeypatch.setattr(moonraker, "firmware_restart", firmware_restart)
+    why = await server._handle_action("PRINT_WARDEN_RESTART_testp", {}, "phone tap")
+    assert "not shut down" in why and restarts == []
+    state["s"] = "shutdown"
+    assert (
+        await server._handle_action("PRINT_WARDEN_RESTART_testp", {}, "phone tap")
+        is None
+    )
+    assert len(restarts) == 1
+    _printing_on("testp", "warden/p.gcode")
+    why = await server._handle_action("PRINT_WARDEN_RESTART_testp", {}, "phone tap")
+    assert "is printing" in why and len(restarts) == 1
+
+
+async def test_no_mcp_tool_can_restart_firmware():
+    names = [t.name for t in await server.mcp.list_tools()]
+    assert not [n for n in names if "restart" in n or "firmware" in n]

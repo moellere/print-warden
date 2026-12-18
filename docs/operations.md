@@ -166,7 +166,7 @@ added to existing databases). Read `CHANGELOG.md` first: some releases change de
 `progress_pct`, `finishes_in_s`, `bed`, `queue` and `last_update_s_ago`, and since 0.4:
 
 - `last_shutdown`: `{cause, hint, s_ago}` for a Klipper shutdown in the last week that Klipper has not been ready
-  since. `cause` is the classification (`thermal_runaway`, `heater_not_heating`, `thermistor_out_of_range`,
+  since. `cause` is the classification (`thermal_runaway`, `heater_not_heating`, `thermistor_out_of_range`, `cold_room`,
   `mcu_comm_lost`, `mcu_timing`, `tmc_driver_error`, ..., `unknown`) and `hint` its fixed advice; never the raw
   message. `expected` is true when the shutdown happened with the printer's `power_device` off (a USB-backfed
   board losing its link is normal then); monitors should not treat that one as a fault.

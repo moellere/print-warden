@@ -102,7 +102,13 @@ def _card(j: dict[str, Any], csrf: str | None, operator: bool) -> str:
             _dur(j.get("print_duration_s")),
             f"{float(j['grams_used']):.0f} g" if j.get("grams_used") else "",
             f"{float(j['cost']):.2f}" if j.get("cost") else "",
-            f"{float(j['energy_kwh']):.2f} kWh" if j.get("energy_kwh") else "",
+            (
+                f"~{float(j['energy_kwh']):.2f} kWh (estimate)"
+                if j.get("energy_estimated")
+                else f"{float(j['energy_kwh']):.2f} kWh"
+            )
+            if j.get("energy_kwh")
+            else "",
         )
         if x
     )

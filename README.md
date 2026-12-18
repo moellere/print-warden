@@ -20,6 +20,7 @@ alerts fanned out through one Home Assistant webhook. Exposes an MCP server (Str
 | Cancel or resume a running print | a human: at the printer, or the Cancel / Resume button on a warden notification for that job (no MCP tool can) |
 | Cancel a print left paused | the warden, once it has been paused `policy.paused_cancel_minutes` (default 30; `0` never) with no Resume |
 | Heaters off after a failed print | the warden: with every cancel it sends, and when a cancelled or errored print still heats an idle printer 2 minutes later |
+| Restart Klipper after a shutdown | a human: the **Restart firmware** button on an idle printer's shutdown alert (no MCP tool can) |
 | Power off | a human |
 
 Printers with a `power_device` (the X1's Sonoff) are powered on at start and Klipper is coaxed to ready with
@@ -47,7 +48,14 @@ discovered from Moonraker's object list on each (re)subscribe:
 - **Klipper shutdowns** are classified (thermal runaway, heater not heating, thermistor out of range, MCU comms lost,
   timer too close, TMC driver error, move out of range) with what to check. A shutdown while the printer's
   `power_device` reads off is expected (a USB-backfed board stalls without mains) and is logged at info without an
-  alert; the next start powers the printer on and restarts Klipper.
+  alert; the next start powers the printer on and restarts Klipper. A reading just under a heater's `min_temp` on an
+  idle printer is a **cold room** (an unheated house in winter), not a wiring fault: a warning that says to lower
+  `min_temp` in printer.cfg or warm the room. A shutdown with no print running carries a **Restart firmware** button
+  (FIRMWARE_RESTART through Moonraker, only while Klipper is still shut down and nothing prints); the prompt is
+  withdrawn once Klipper is ready.
+- **Klipper disconnecting from Moonraker** on an idle printer alerts only if it is not back within 60 s: a
+  FIRMWARE_RESTART (after an e-stop, or the Restart button) disconnects it for seconds and is no longer an alert.
+  During a print it alerts at once.
 
 At layer `first_layer_check` (default 2; 0 disables) the phone gets the nozzle camera frame with **Looks good** /
 **Cancel print**. When Obico pauses a print the phone gets **Resume** / **Cancel print**. Both are bound to the job:
@@ -108,6 +116,7 @@ answers in chat. Every number comes from rows the warden already keeps; fault te
 - `swap_spool(printer, spool, swapped_by, outgoing_gross_g)`: weighs the outgoing spool when given, makes the new one
   active (and its Spoolman location the printer), says whether it suits the queue (material, grams) and whether it
   is due for drying, and offers the queue again.
+- `price_spool(spool, price, priced_by)`: what the spool cost, so its prints get a filament cost.
 - `retire_spool(spool, retired_by)`: archives an empty spool and unloads it.
 - `upkeep.weigh_every_days`: a loaded spool not weighed (or opened) that long gets a phone prompt; type the scale
   reading into its reply.
@@ -152,6 +161,15 @@ end; a power sensor (W, kW) is sampled every 30 s and integrated, and a gap over
 counts nothing. The price is `energy.price_per_kwh`, or the mean of `energy.price_entity` (default: the cheap-power
 entity) at start and end. `printer_stats` adds kWh and energy cost per month and, per printer, mean draw while
 printing and mean heat-up; `print-warden check` confirms each power entity reports a unit it can use.
+Without a sensor, a printer's rated `print_w` (watts while printing) and optional `idle_w` (heating and waiting,
+start to finish outside the print time) give an **estimated** kWh and energy cost per print, marked
+`energy_estimated` and shown as `~0.42 kWh (estimate)` in History; a `power_entity` always wins, and estimates stay
+out of the measured mean draw.
+
+**Filament cost** is a print's grams times its spool's price over the spool's net weight (Spoolman's spool price,
+else its filament's list price). A spool with neither leaves its prints without a cost: the Spools tab marks it
+**no price** and has a **Set a spool's price** form (`price_spool(spool, price, priced_by)` from chat), and the
+Health page and the weekly digest name the spools still unpriced. A price applies from the next print on.
 
 Klipper knows a print completed, not whether it is any good. After every print the phone gets the end photo with
 **Good** / **Failed** (a cancelled or errored print goes straight to the reasons): adhesion, spaghetti, layer shift,
@@ -237,7 +255,7 @@ request_start(job_id)       # phone notification with Start / Skip buttons (the 
 waive_blockers(job_id, authorized_by="the operator said: print it anyway")
 start_print(job_id, authorized_by="the operator said: go ahead and print it")   # chat path
 list_spools() / set_active_spool("garagex4", 2)   # Spoolman owns spools; the warden records which one is loaded
-register_spool / weigh_spool / swap_spool / retire_spool   # the spool inventory, also on /spools
+register_spool / weigh_spool / swap_spool / price_spool / retire_spool   # the spool inventory, also on /spools
 ```
 
 When a print ends the warden deducts the filament Klipper reports from the job's spool in Spoolman (set

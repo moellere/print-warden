@@ -687,3 +687,37 @@ alert.
 - ✅ The Health page's update hint for a source build names it.
 
 Done when: covomv moves to the next release with one command.
+
+## Phase 59 — Cold rooms and a Restart button ✅ (build)
+
+- ✅ An ADC-out-of-range shutdown on an idle printer whose reading sits within 10 °C under `min_temp` is `cold_room`
+  (warning): lower `min_temp` or warm the room. A hot extruder that drops, or a reading far out of range, stays
+  `thermistor_out_of_range`. wyolax1 shut down this way on 12/07 and 12/16 (4.2 °C against 5).
+- ✅ A shutdown with no print running sends its alert as a prompt with **Restart firmware**: a tap sends
+  FIRMWARE_RESTART, refused unless Klipper is still shut down and nothing prints. Withdrawn when Klipper is ready.
+  No MCP tool restarts firmware.
+
+Done when: wyolax1's next cold shutdown reads as a cold room and one tap brings Klipper back.
+
+## Phase 58 — Klipper restarts are not alerts ✅ (build)
+
+- ✅ `klippy_disconnected` on an idle printer is logged at info; the watcher alerts (critical) only if Klipper is not
+  ready again within `DISCONNECT_GRACE_S` (60 s). During a print it alerts at once, as before. garagex4 sent five
+  of these alerts on 12/05–12/06, each a FIRMWARE_RESTART after a shutdown.
+
+Done when: an e-stop followed by FIRMWARE_RESTART sends one alert (the shutdown), not three.
+
+## Phase 60 — Costs that fill in ✅ (build)
+
+Every print on record had `cost` and `energy_kwh` null: none of the five spools in Spoolman has a price, and no
+printer has a `power_entity`.
+
+- ✅ Spools with no price (`spools.unpriced`) are named on the Health page (Warden card), in `upkeep_report` and in
+  the weekly digest; the Spools tab marks each **no price** and has a **Set a spool's price** form, also
+  `price_spool(spool, price, priced_by)`. A spool without a net weight takes its filament's.
+- ✅ Per-printer `print_w` and optional `idle_w`: with no `power_entity`, each print gets an estimated kWh (watts ×
+  print time, idle watts × the rest of start to finish) and energy cost, marked `energy_estimated`, shown as an
+  estimate in History and left out of the measured mean draw. A sensor always wins.
+
+Done when: the next garagex4 print shows a cost and an estimated kWh (needs S6's price and garagex4's `print_w` set).
+

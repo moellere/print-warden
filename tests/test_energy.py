@@ -160,3 +160,13 @@ async def test_watcher_meters_a_print(w, monkeypatch):  # noqa: F811
         0.04,
         0.15,
     )
+
+
+def test_an_estimate_from_rated_watts():
+    # 1 h printing at 120 W, plus 15 min heating and waiting at 60 W
+    assert energy.estimate(3600, 4500, 120, 60) == pytest.approx(0.135)
+    assert energy.estimate(3600, None, 120, 60) == pytest.approx(0.12)
+    assert energy.estimate(3600, 3000, 120, None) == pytest.approx(0.12)
+    # an estimate never feeds the measured mean draw
+    jobs = [{"energy_kwh": 0.12, "print_duration_s": 3600, "energy_estimated": 1}]
+    assert energy.average_kw(jobs) is None

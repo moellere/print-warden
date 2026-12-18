@@ -56,6 +56,7 @@ def test_summary_counts_the_week_and_what_is_due():
         "weigh": [{"printer": "b", "code": "S12"}],
         "reorder": [{"material": "PETG"}],
         "forecast": [{"material": "PLA", "days_left": 9.6}, {"material": "ABS", "days_left": 90}],
+        "unpriced": ["S2", "S6"],
     }  # fmt: skip
     d = digest.summary(jobs, upkeep, now)
     assert (d["prints"], d["failed"]) == (3, 2)
@@ -67,12 +68,13 @@ def test_summary_counts_the_week_and_what_is_due():
     assert (d["hours"], d["grams"], d["kwh"]) == (2.0, 45, 0.3)
     assert d["due"] == {
         "maintenance": ["a nozzle"], "drying": ["a: TPU"], "weigh": ["b: S12"], "reorder": ["PETG"],
-        "running_out": ["PLA (~10 d)"],
+        "running_out": ["PLA (~10 d)"], "price": ["S2", "S6"],
     }  # fmt: skip
     title, msg = digest.message(d)
     assert title == "Week in prints"
     assert msg.startswith("3 print(s), 2 failed (")
     assert "Maintenance due: a nozzle." in msg and "Running out: PLA (~10 d)." in msg
+    assert "No price (prints on these have no cost): S2, S6." in msg
     quiet = digest.message(digest.summary([], {}, now))[1]
     assert quiet == "No prints finished this week. Nothing due."
 

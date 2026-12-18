@@ -101,6 +101,10 @@ class Printer:
     finish_window: str | None = None
     purge_zone: tuple[float, float, float, float] | None = None
     power_entity: str | None = None
+    print_w: float | None = None
+    """Mean draw while printing, for an estimated kWh when there is no `power_entity`."""
+    idle_w: float | None = None
+    """Draw while heating and waiting (start to finish, outside the print time) for the same estimate."""
     spool_scale_entity: str | None = None
     maintenance: dict[str, Interval] = field(default_factory=dict)
     cool_after_error_s: float = 120.0
@@ -332,6 +336,15 @@ def _bed_check(raw: dict[str, Any] | None) -> BedCheck | None:
     )
 
 
+def _watts(printer: str, key: str, v: Any) -> float | None:
+    if v is None:
+        return None
+    w = float(v)
+    if w < 0:
+        raise ValueError(f"printers.{printer}.{key} must be 0 or more watts")
+    return w
+
+
 def _purge_zone(name: str, raw: Any) -> tuple[float, float, float, float] | None:
     """[x0, y0, x1, y1] in bed mm: where the printer's start gcode may purge outside the printable area."""
     if raw is None:
@@ -373,6 +386,7 @@ _PRINTER = {
     "slicer": {"machine": None, "processes": ANY, "filaments": ANY},
     "auto_start": None, "auto_start_hours": None, "finish_window": None, "power_device": None,
     "track_spool_usage": None, "purge_zone": None, "power_entity": None, "spool_scale_entity": None,
+    "print_w": None, "idle_w": None,
     "bed_check": {"camera": None, "region": None, "threshold": None, "min_agreements": None, "pose": _POSE,
                   "rehome_y": None},
     "maintenance": {ANY: {"every_hours": None, "every_days": None}},
@@ -481,6 +495,8 @@ def load(path: str | Path) -> Config:
             finish_window=p.get("finish_window") or None,
             purge_zone=_purge_zone(name, p.get("purge_zone")),
             power_entity=p.get("power_entity") or None,
+            print_w=_watts(name, "print_w", p.get("print_w")),
+            idle_w=_watts(name, "idle_w", p.get("idle_w")),
             spool_scale_entity=p.get("spool_scale_entity") or None,
             maintenance=parse_maintenance(p.get("maintenance")),
         )

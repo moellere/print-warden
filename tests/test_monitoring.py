@@ -466,3 +466,53 @@ async def test_the_cooling_grace_is_per_printer_and_records_who_cooled(
     assert slept[-1] == 90 and mr_calls == ["heaters_off"]
     cooled = json.loads(w.jobs.kv_get("cooled_by:p"))
     assert (cooled["by"], cooled["kind"]) == ("the printer", "print_cancelled")
+
+
+async def test_an_idle_shutdown_offers_a_restart_withdrawn_when_ready(w):
+    st = {"webhooks": {"state_message": "Shutdown due to webhooks request"}}
+    await w._on_update(st, "notify_klippy_shutdown")
+    for t in list(w._tasks):
+        await t
+    assert w.ha.alerts == []  # the prompt is the alert
+    _, actions, _, tag = w.ha.prompts[-1]
+    assert actions == ["PRINT_WARDEN_RESTART_p"] and tag == "print_warden_restart_p"
+    await w._on_update({}, "notify_klippy_ready")
+    for t in list(w._tasks):
+        await t
+    assert "print_warden_restart_p" in w.ha.cleared
+
+
+async def test_a_shutdown_mid_print_alerts_without_a_restart_button(w):
+    _printing_job(w.jobs)
+    st = {
+        "webhooks": {"state_message": "Lost communication with MCU 'mcu'"},
+        "print_stats": {"state": "printing"},
+    }
+    await w._on_update(st, "notify_klippy_shutdown")
+    assert "critical" in w.ha.alerts
+    assert not [p for p in w.ha.prompts if p[3] == "print_warden_restart_p"]
+
+
+async def test_a_klipper_restart_is_not_an_alert_but_staying_gone_is(w, monkeypatch):
+    monkeypatch.setattr(watcher_mod, "DISCONNECT_GRACE_S", 0.05)
+    await w._on_update(
+        {}, "notify_klippy_disconnected"
+    )  # FIRMWARE_RESTART after an e-stop
+    await w._on_update({}, "notify_klippy_ready")
+    for t in list(w._tasks):
+        await t
+    assert w.ha.alerts == []
+    await w._on_update({}, "notify_klippy_disconnected")
+    for t in list(w._tasks):
+        await t
+    assert w.ha.alerts == ["critical"]
+    last = w.store.query("p", since=0, limit=1)[0]
+    assert last["kind"] == "klippy_disconnected" and "not back after" in last["message"]
+
+
+async def test_a_klipper_disconnect_mid_print_alerts_at_once(w):
+    _printing_job(w.jobs)
+    await w._on_update(
+        {"print_stats": {"state": "printing"}}, "notify_klippy_disconnected"
+    )
+    assert w.ha.alerts == ["critical"]

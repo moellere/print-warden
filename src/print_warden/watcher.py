@@ -72,6 +72,15 @@ def completion_summary(
     return ", ".join(parts)
 
 
+DISCONNECT_GRACE_S = 60.0
+"""How long an idle printer's Klipper may stay disconnected before it alerts."""
+
+
+def restart_tag(printer: str) -> str:
+    """The notification tag of a printer's Restart firmware prompt."""
+    return f"print_warden_restart_{printer}"
+
+
 class PrinterWatcher:
     def __init__(
         self,
@@ -100,6 +109,8 @@ class PrinterWatcher:
         self.job_dir: Path | None = None
         self.snap_failed = 0
         """Layer snapshots that failed during the current print."""
+        self.klippy_ready_at = 0.0
+        """When Klipper last reported ready (a disconnect followed by this within the grace is a restart)."""
         self.last_alert: dict[str, float] = {}
         self.last_update = 0.0
         self.meter = (
@@ -208,9 +219,24 @@ class PrinterWatcher:
                         frames, job, ev if deferred else None, self.snap_failed
                     )
                 )
+        # an idle printer's shutdown (no print settled by it): the alert carries a Restart firmware button instead
+        restart = (
+            ev.kind == "klippy_shutdown"
+            and ev.alert
+            and job is None
+            and self.ha is not None
+        )
         self.store.add(ev)
-        if ev.alert and not deferred:
+        if ev.alert and not deferred and not restart:
             await self._alert(ev)
+        if restart:
+            self._spawn(self._restart_prompt(ev))
+        elif ev.kind == "klippy_ready" and self.ha:
+            self._spawn(self.ha.clear_notification(restart_tag(self.p.name)))
+        if ev.kind == "klippy_ready":
+            self.klippy_ready_at = time.time()
+        elif ev.kind == "klippy_disconnected" and not ev.alert:
+            self._spawn(self._disconnect_watch(time.time()))
         if ev.kind == "first_layer_check":
             self._spawn(self._first_layer_prompt(ev))
         elif ev.kind == "obico_failure" and (
@@ -454,6 +480,8 @@ class PrinterWatcher:
         fields: dict[str, Any] = {}
         if duration_s:
             fields["print_duration_s"] = float(duration_s)
+            if self.meter is None and self.p.print_w is not None:
+                fields.update(await self._estimate_energy(job, float(duration_s)))
         if used_mm is None:
             if fields:
                 self.jobs.note(job["id"], f"printed {duration_s:.0f} s", **fields)
@@ -476,6 +504,21 @@ class PrinterWatcher:
         if spool and grams is not None and spool.get("price_per_g"):
             fields["cost"] = round(grams * spool["price_per_g"], 2)
         self.jobs.note(job["id"], note, **fields)
+
+    async def _estimate_energy(
+        self, job: dict[str, Any], duration_s: float
+    ) -> dict[str, Any]:
+        """Estimated energy fields from the printer's rated draw, for a printer with no power sensor."""
+        assert self.p.print_w is not None
+        start, end = job.get("started_at"), job.get("finished_at") or time.time()
+        kwh = energy.estimate(
+            duration_s, end - start if start else None, self.p.print_w, self.p.idle_w
+        )
+        out: dict[str, Any] = {"energy_kwh": round(kwh, 4), "energy_estimated": 1}
+        price = await self._price()
+        if price is not None:
+            out["energy_cost"] = round(kwh * price, 3)
+        return out
 
     async def _finish_timelapse(
         self,
@@ -944,6 +987,34 @@ class PrinterWatcher:
             ],
             image=image,
             tag=f"print_warden_pause_{job['id']}",
+        )
+
+    async def _disconnect_watch(self, since: float) -> None:
+        """An idle printer's Klipper disconnect: alert only if it is not ready again within `DISCONNECT_GRACE_S` (a
+        FIRMWARE_RESTART, or Klipper's own restart, takes seconds)."""
+        await asyncio.sleep(DISCONNECT_GRACE_S)
+        if self.klippy_ready_at >= since:
+            return
+        ev = Event(
+            self.p.name,
+            "klippy_disconnected",
+            "critical",
+            f"Klipper disconnected from Moonraker and not back after {DISCONNECT_GRACE_S:.0f} s",
+            {"printing": False},
+        )
+        self.store.add(ev)
+        await self._alert(ev)
+
+    async def _restart_prompt(self, ev: Event) -> None:
+        """Klipper shut down with no print running: the alert, with a Restart firmware button. A tap is a person
+        deciding the printer is safe; the warden never restarts it on its own. Withdrawn once Klipper is ready."""
+        assert self.ha
+        await self.ha.notify_actionable(
+            f"{self.p.name}: Klipper shut down",
+            ev.message,
+            [(f"PRINT_WARDEN_RESTART_{self.p.name}", "Restart firmware")],
+            image=f"{self.cfg.public_url}/files/{ev.snapshot}" if ev.snapshot else None,
+            tag=restart_tag(self.p.name),
         )
 
     async def _snap(self, cam: str, into: Path | None, name: str | None) -> Path | None:

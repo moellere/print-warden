@@ -10,6 +10,8 @@
 - **Swap** a printer's spool: the outgoing one optionally weighed, the incoming one made active, and checked against
   the printer's queue (material, enough grams) and drying.
 - **Retire** an empty spool (archived in Spoolman).
+- **Price** a spool: a print's filament cost is its grams times the spool's price over its weight, so a spool
+  without a price (`unpriced`) leaves every print on it without a cost; the Health page and the digest name them.
 
 Weigh-in reminders come with upkeep: a loaded spool not weighed in `upkeep.weigh_every_days` gets a phone prompt that
 takes the grams as a typed reply.
@@ -154,3 +156,12 @@ def weigh_due(
                 }
             )
     return out
+
+
+def unpriced(stock: list[dict[str, Any]]) -> list[str]:
+    """Codes of the spools in use or on the shelf that have no price (spool or filament), so their prints cost nothing."""
+    return [
+        s.get("code") or code(s["id"])
+        for s in stock
+        if not s.get("archived") and s.get("price_per_g") is None
+    ]
