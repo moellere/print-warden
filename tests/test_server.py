@@ -651,10 +651,14 @@ def test_failed_before_warns_only_for_the_same_settings():
     assert len(warn) == 1
     assert "adhesion" in warn[0]
     assert bad["id"] in warn[0]
+    worse = _labelled_job(model_hash=h, overrides={})
+    server.label_job(worse["id"], "failed", "layer_shift", "test")
+    (one,) = server._failed_before(h, "PLA", "draft", {})  # still one line, both causes
+    assert "layer shift" in one and "adhesion" in one
     assert server._failed_before(h, "PLA", "draft", {"brim_width": "5"}) == []
     assert server._failed_before(h, "PETG", "draft", {}) == []
     hist = server._history(h)
-    assert (hist["done"], hist["failed"]) == (1, 1)
+    assert (hist["done"], hist["failed"]) == (1, 2)
 
 
 async def test_upkeep_alerts_once_a_day_and_a_tap_resets(monkeypatch):
@@ -1616,3 +1620,17 @@ async def test_a_forgotten_bed_and_an_old_job_are_asked_about(
         await server.queue_nudges(now + 3600) == 0
     )  # once a day, and the job once only
     assert await server.queue_nudges(now + 25 * 3600) == 1
+
+
+def test_sign_off_cubes_stay_out_of_the_failure_stats(clean_queues):
+    before = {r["quality"]: r for r in server.printer_stats(days=1)["by_quality"]}
+    j = server.JOBS.create(
+        printer="testp", name="validate_cube_testp", material="PLA", quality="signoffq"
+    )
+    server.JOBS.transition(j["id"], "staged")
+    server.JOBS.transition(j["id"], "printing")
+    server.JOBS.transition(
+        j["id"], "failed", error="cancelled while the warden was away (history)"
+    )
+    after = {r["quality"]: r for r in server.printer_stats(days=1)["by_quality"]}
+    assert "signoffq" not in after and before.keys() == after.keys()

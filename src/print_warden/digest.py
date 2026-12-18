@@ -50,7 +50,7 @@ def summary(
         for j in jobs
         if j.get("state") in ("done", "failed")
         and now - (j.get("finished_at") or j.get("created") or 0) <= WEEK_S
-        and not calibration.is_fault(j)
+        and not calibration.is_test(j)
     ]
     per: dict[str, Counter[str]] = {}
     totals: Counter[str] = Counter()

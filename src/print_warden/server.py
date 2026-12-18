@@ -1370,7 +1370,7 @@ def _repeat_causes(printer: str, days: float = REPEAT_DAYS) -> list[str]:
     counts: dict[str, int] = {}
     for j in JOBS.since(time.time() - days * 86400, printer):
         cause = j.get("failure_cause")
-        if cause and cause != "unknown" and not calibration.is_fault(j):
+        if cause and cause != "unknown" and not calibration.is_test(j):
             counts[cause] = counts.get(cause, 0) + 1
     return [
         f"{printer} stopped with '{failures.label(c)}' {n} times in {days:g} days: {failures.HINTS.get(c, '')}"
@@ -1382,10 +1382,10 @@ def _repeat_causes(printer: str, days: float = REPEAT_DAYS) -> list[str]:
 def _failed_before(
     model_hash: str, material: str, quality: str, overrides: dict[str, Any]
 ) -> list[str]:
-    """Advisory: earlier prints of this geometry with the same material, quality and overrides that failed."""
-    return [
-        f"this model failed before with these settings ({outcome.reason(j)}, job {j['id']} on {j['printer']}); "
-        "see model_history"
+    """Advisory, one line: earlier prints of this geometry with the same material, quality and overrides that failed,
+    newest first, each by its cause. Sign-off cubes count (sign-off checks this warning); fault tests do not."""
+    failed = [
+        j
         for j in JOBS.by_model(model_hash)
         if j["state"] in ("done", "failed")
         and outcome.failed(j)
@@ -1393,7 +1393,18 @@ def _failed_before(
         and j["material"] == material
         and j["quality"] == quality
         and (j["overrides"] or {}) == overrides
-    ][:3]
+    ]
+    if not failed:
+        return []
+    failed.sort(key=lambda j: -(j.get("finished_at") or j.get("created") or 0))
+    causes = ", ".join(
+        f"{failures.label(outcome.reason(j))} ({j['id']} on {j['printer']})"
+        for j in failed[:3]
+    )
+    more = f" and {len(failed) - 3} more" if len(failed) > 3 else ""
+    return [
+        f"this model failed before with these settings: {causes}{more}; see model_history"
+    ]
 
 
 def _history(model_hash: str) -> dict[str, Any]:
@@ -1519,13 +1530,14 @@ def printer_stats(days: int = 90) -> dict[str, Any]:
     rows = [
         j for j in JOBS.since(time.time() - days * 86400) if not calibration.is_fault(j)
     ]
+    real = [j for j in rows if not calibration.is_signoff(j)]
     return {
         "estimate_accuracy": stats.estimate_accuracy(rows),
         "eta_correction": {n: _correction(n) for n in WATCHERS},
-        "by_printer": stats.outcomes(rows, "printer"),
-        "by_material": stats.outcomes(rows, "material"),
-        "by_quality": stats.outcomes(rows, "quality"),
-        "klipper_errors": stats.failure_causes(rows),
+        "by_printer": stats.outcomes(real, "printer"),
+        "by_material": stats.outcomes(real, "material"),
+        "by_quality": stats.outcomes(real, "quality"),
+        "klipper_errors": stats.failure_causes(real),
         "monthly": stats.monthly(rows),
         "energy": stats.energy(rows),
     }
@@ -2683,7 +2695,7 @@ def _outcomes_7d(printer: str, now: float) -> dict[str, int]:
     finished = [
         j
         for j in JOBS.since(now - 7 * 86400, printer)
-        if j["state"] in ("done", "failed") and not calibration.is_fault(j)
+        if j["state"] in ("done", "failed") and not calibration.is_test(j)
     ]
     return {
         "prints": len(finished),

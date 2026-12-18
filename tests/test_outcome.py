@@ -47,5 +47,29 @@ def test_labels_win_in_the_stats():
     assert (row["done"], row["failed"], row["labelled"]) == (2, 2, 2)
     assert {r["reason"] for r in row["top_failures"]} == {
         "adhesion",
-        "Klipper shutdown",
+        "klippy_shutdown",
     }
+
+
+def test_how_an_unlabelled_job_ended_reads_as_a_cause():
+    from print_warden import outcome
+
+    cases = {
+        "cancelled while the warden was away (history)": "cancelled",
+        "Cancelled warden/6878e7d125_validate_cube_PETG.gcode after 0.0 h (the printer reset the file)": "cancelled",
+        "klippy_shutdown while the warden was away (history)": "klippy_shutdown",
+        "Error warden/x.gcode after 0.0 h: Move out of range": "print_error",
+        "outcome unknown: not printing and not in Moonraker history": "unknown",
+        None: "unknown",
+        "heater fault: extruder": "heater fault",
+    }
+    for error, want in cases.items():
+        assert outcome.error_reason(error) == want, error
+
+
+def test_sign_off_cubes_are_tests():
+    from print_warden import calibration
+
+    assert calibration.is_signoff({"name": "validate_cube_garagex4"})
+    assert calibration.is_test({"name": "x", "calibration": calibration.fault_spec()})
+    assert not calibration.is_test({"name": "bracket"})

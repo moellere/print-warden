@@ -97,7 +97,22 @@ def reason(job: dict[str, Any]) -> str:
         return str(job["failure_cause"])
     if job.get("outcome") == "failed":
         return "unlabelled"
-    return (job.get("error") or "unknown").split(":")[0][:60]
+    return error_reason(job.get("error"))
+
+
+def error_reason(error: str | None) -> str:
+    """A cause from how an unlabelled job ended, not the note that recorded it: `cancelled while the warden was away
+    (history)` and `Cancelled warden/x.gcode after 0.0 h` are both `cancelled`."""
+    low = (error or "").lower()
+    if "cancel" in low:
+        return "cancelled"
+    if "shutdown" in low:
+        return "klippy_shutdown"
+    if "outcome unknown" in low or not low:
+        return "unknown"
+    if low.startswith("error"):
+        return "print_error"
+    return (error or "").split(":")[0][:60]
 
 
 def due_followups(

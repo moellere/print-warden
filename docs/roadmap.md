@@ -772,3 +772,18 @@ for 11 days with nothing said.
 
 Done when: garagex4's waiting job brings a bed reminder, and a tap on Bed cleared leads to its Start offer.
 
+## Phase 65 — Stats that tell the truth ✅ (build)
+
+garagex4's 90-day stats read draft at a 50 % failure rate and "cancelled while the warden was away (history)" as the top
+reason, almost all from sign-off cubes; each new cube carried three stacked "failed before" warnings quoting notes.
+
+- ✅ `calibration.is_signoff` / `is_test`: sign-off cubes join fault tests outside failure rates and reasons
+  (`printer_stats` by printer, material and quality, Klipper error counts), the digest's reasons, the Health page's
+  week and the repeated-cause warning. Estimate accuracy and monthly totals keep them: they were real prints.
+- ✅ `outcome.error_reason`: an unlabelled failure counts by its cause (`cancelled`, `klippy_shutdown`, `print_error`,
+  `unknown`) instead of the note's text.
+- ✅ "Failed before" is one line, newest failures first, each by cause. Sign-off cubes still count there: row 8 checks
+  that warning on a re-submitted cube.
+
+Done when: `printer_stats` for garagex4 shows real reasons and draft no longer reads 50 %.
+

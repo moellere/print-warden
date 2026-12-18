@@ -214,3 +214,17 @@ def choices(job_id: str, cal: dict[str, Any], page: int) -> list[tuple[str, str]
     if page == 1:
         return [button(1), button(2), (f"PRINT_WARDEN_CALIB_{job_id}:more", "More…")]
     return [button(n) for n in range(3, len(vals) + 1)]
+
+
+SIGNOFF_NAME = "validate_cube"
+"""The name sign-off gives its test cube (`validate cube`, the Sign-off page's staging)."""
+
+
+def is_signoff(job: dict[str, Any]) -> bool:
+    """A sign-off test cube: printed, stopped and cancelled on purpose to test the warden, not the printer."""
+    return str(job.get("name") or "").startswith(SIGNOFF_NAME)
+
+
+def is_test(job: dict[str, Any]) -> bool:
+    """A fault test or a sign-off cube: kept out of failure rates, reasons and the "failed before" warning."""
+    return is_fault(job) or is_signoff(job)
