@@ -211,11 +211,15 @@ class RuleEngine:
                 )
             )
         if signal == "notify_klippy_disconnected":
+            # a FIRMWARE_RESTART disconnects Klipper for seconds: idle, the watcher alerts only if it stays gone
+            printing = state in ("printing", "paused")
             out.append(
                 self._ev(
                     "klippy_disconnected",
-                    "critical",
+                    "critical" if printing else "info",
                     "Klipper disconnected from Moonraker",
+                    alert=printing,
+                    printing=printing,
                 )
             )
         elif signal == "notify_klippy_shutdown":

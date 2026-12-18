@@ -53,6 +53,9 @@ discovered from Moonraker's object list on each (re)subscribe:
   `min_temp` in printer.cfg or warm the room. A shutdown with no print running carries a **Restart firmware** button
   (FIRMWARE_RESTART through Moonraker, only while Klipper is still shut down and nothing prints); the prompt is
   withdrawn once Klipper is ready.
+- **Klipper disconnecting from Moonraker** on an idle printer alerts only if it is not back within 60 s: a
+  FIRMWARE_RESTART (after an e-stop, or the Restart button) disconnects it for seconds and is no longer an alert.
+  During a print it alerts at once.
 
 At layer `first_layer_check` (default 2; 0 disables) the phone gets the nozzle camera frame with **Looks good** /
 **Cancel print**. When Obico pauses a print the phone gets **Resume** / **Cancel print**. Both are bound to the job:

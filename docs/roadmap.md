@@ -699,3 +699,11 @@ Done when: covomv moves to the next release with one command.
 
 Done when: wyolax1's next cold shutdown reads as a cold room and one tap brings Klipper back.
 
+## Phase 58 — Klipper restarts are not alerts ✅ (build)
+
+- ✅ `klippy_disconnected` on an idle printer is logged at info; the watcher alerts (critical) only if Klipper is not
+  ready again within `DISCONNECT_GRACE_S` (60 s). During a print it alerts at once, as before. garagex4 sent five
+  of these alerts on 12/05–12/06, each a FIRMWARE_RESTART after a shutdown.
+
+Done when: an e-stop followed by FIRMWARE_RESTART sends one alert (the shutdown), not three.
+

@@ -491,3 +491,28 @@ async def test_a_shutdown_mid_print_alerts_without_a_restart_button(w):
     await w._on_update(st, "notify_klippy_shutdown")
     assert "critical" in w.ha.alerts
     assert not [p for p in w.ha.prompts if p[3] == "print_warden_restart_p"]
+
+
+async def test_a_klipper_restart_is_not_an_alert_but_staying_gone_is(w, monkeypatch):
+    monkeypatch.setattr(watcher_mod, "DISCONNECT_GRACE_S", 0.05)
+    await w._on_update(
+        {}, "notify_klippy_disconnected"
+    )  # FIRMWARE_RESTART after an e-stop
+    await w._on_update({}, "notify_klippy_ready")
+    for t in list(w._tasks):
+        await t
+    assert w.ha.alerts == []
+    await w._on_update({}, "notify_klippy_disconnected")
+    for t in list(w._tasks):
+        await t
+    assert w.ha.alerts == ["critical"]
+    last = w.store.query("p", since=0, limit=1)[0]
+    assert last["kind"] == "klippy_disconnected" and "not back after" in last["message"]
+
+
+async def test_a_klipper_disconnect_mid_print_alerts_at_once(w):
+    _printing_job(w.jobs)
+    await w._on_update(
+        {"print_stats": {"state": "printing"}}, "notify_klippy_disconnected"
+    )
+    assert w.ha.alerts == ["critical"]

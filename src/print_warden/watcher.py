@@ -72,6 +72,10 @@ def completion_summary(
     return ", ".join(parts)
 
 
+DISCONNECT_GRACE_S = 60.0
+"""How long an idle printer's Klipper may stay disconnected before it alerts."""
+
+
 def restart_tag(printer: str) -> str:
     """The notification tag of a printer's Restart firmware prompt."""
     return f"print_warden_restart_{printer}"
@@ -105,6 +109,8 @@ class PrinterWatcher:
         self.job_dir: Path | None = None
         self.snap_failed = 0
         """Layer snapshots that failed during the current print."""
+        self.klippy_ready_at = 0.0
+        """When Klipper last reported ready (a disconnect followed by this within the grace is a restart)."""
         self.last_alert: dict[str, float] = {}
         self.last_update = 0.0
         self.meter = (
@@ -227,6 +233,10 @@ class PrinterWatcher:
             self._spawn(self._restart_prompt(ev))
         elif ev.kind == "klippy_ready" and self.ha:
             self._spawn(self.ha.clear_notification(restart_tag(self.p.name)))
+        if ev.kind == "klippy_ready":
+            self.klippy_ready_at = time.time()
+        elif ev.kind == "klippy_disconnected" and not ev.alert:
+            self._spawn(self._disconnect_watch(time.time()))
         if ev.kind == "first_layer_check":
             self._spawn(self._first_layer_prompt(ev))
         elif ev.kind == "obico_failure" and (
@@ -961,6 +971,22 @@ class PrinterWatcher:
             image=image,
             tag=f"print_warden_pause_{job['id']}",
         )
+
+    async def _disconnect_watch(self, since: float) -> None:
+        """An idle printer's Klipper disconnect: alert only if it is not ready again within `DISCONNECT_GRACE_S` (a
+        FIRMWARE_RESTART, or Klipper's own restart, takes seconds)."""
+        await asyncio.sleep(DISCONNECT_GRACE_S)
+        if self.klippy_ready_at >= since:
+            return
+        ev = Event(
+            self.p.name,
+            "klippy_disconnected",
+            "critical",
+            f"Klipper disconnected from Moonraker and not back after {DISCONNECT_GRACE_S:.0f} s",
+            {"printing": False},
+        )
+        self.store.add(ev)
+        await self._alert(ev)
 
     async def _restart_prompt(self, ev: Event) -> None:
         """Klipper shut down with no print running: the alert, with a Restart firmware button. A tap is a person
