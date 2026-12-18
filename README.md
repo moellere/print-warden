@@ -177,7 +177,9 @@ Klipper knows a print completed, not whether it is any good. After every print t
 **Good** / **Failed** (a cancelled or errored print goes straight to the reasons): adhesion, spaghetti, layer shift,
 under-extrusion, other. The label (or `label_print(job_id, result, labelled_by, reason)` from chat) wins over how the
 job ended in the failure rates and reasons, and `submit_job` warns when the same geometry failed before with the same
-material, quality and overrides (advisory; it never blocks).
+material, quality and overrides (advisory; it never blocks). A print still unlabelled 12 hours later gets one
+follow-up with the same buttons ("Still unlabelled: …", never in quiet hours; prints that ended over 48 hours ago and
+calibration towers are not asked about), and the weekly digest says how many of the week's prints are not labelled.
 
 **Calibration towers.** `calibrate(printer, kind)` slices a five-section tower for the spool loaded on the printer and
 queues it like any job (it starts on a tap). `temp` steps the nozzle from 10 °C above the spool's temperature to 10

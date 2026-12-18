@@ -75,6 +75,7 @@ def test_summary_counts_the_week_and_what_is_due():
     assert msg.startswith("3 print(s), 2 failed (")
     assert "Maintenance due: a nozzle." in msg and "Running out: PLA (~10 d)." in msg
     assert "No price (prints on these have no cost): S2, S6." in msg
+    assert d["unlabelled"] == 2 and "2 not labelled yet." in msg
     quiet = digest.message(digest.summary([], {}, now))[1]
     assert quiet == "No prints finished this week. Nothing due."
 

@@ -11,12 +11,18 @@ changes, so the chat tool `label_print` may set one too.
 A print that stopped with a Klipper error already says why (`failures`): its prompt leads with the cause and offers
 **Reprint** (`PRINT_WARDEN_REPRINT_<job id>`: the same gcode queued again, started by tap like any job) and the
 reasons. A failure labelled by hand is followed by the Reprint offer.
+
+A finished print still unlabelled `FOLLOWUP_AFTER_S` later gets one follow-up with the same buttons (`due_followups`),
+outside quiet hours; prints older than `FOLLOWUP_WITHIN_S` are left alone, so a new install does not ask about its
+whole history. Calibration towers and fault tests are not asked about.
 """
 
 from __future__ import annotations
 
 from typing import Any
 
+FOLLOWUP_AFTER_S = 12 * 3600
+FOLLOWUP_WITHIN_S = 48 * 3600
 REASONS = ("adhesion", "spaghetti", "layer_shift", "under_extrusion", "other")
 CHOICES = ("good", "failed", "more", *REASONS)
 Action = tuple[str, str]
@@ -92,3 +98,20 @@ def reason(job: dict[str, Any]) -> str:
     if job.get("outcome") == "failed":
         return "unlabelled"
     return (job.get("error") or "unknown").split(":")[0][:60]
+
+
+def due_followups(
+    jobs: list[dict[str, Any]], asked: set[str], now: float
+) -> list[dict[str, Any]]:
+    """Finished prints with no label, finished between FOLLOWUP_WITHIN_S and FOLLOWUP_AFTER_S ago, not yet followed up."""
+    return [
+        j
+        for j in jobs
+        if j.get("state") in ("done", "failed")
+        and not j.get("outcome")
+        and not j.get("calibration")
+        and j["id"] not in asked
+        and now - FOLLOWUP_WITHIN_S
+        <= (j.get("finished_at") or 0)
+        <= now - FOLLOWUP_AFTER_S
+    ]

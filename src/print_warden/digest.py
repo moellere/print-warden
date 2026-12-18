@@ -72,6 +72,7 @@ def summary(
         sums["energy_cost"] += j.get("energy_cost") or 0
     return {
         "prints": totals["prints"],
+        "unlabelled": sum(not j.get("outcome") for j in finished),
         "failed": totals["failed"],
         "by_printer": {
             p: {"prints": c["prints"], "failed": c["failed"]}
@@ -121,7 +122,8 @@ def message(d: dict[str, Any]) -> tuple[str, str]:
             + f"; {d['hours']:g} h, {d['grams']} g"
             + (f", {d['kwh']:g} kWh" if d["kwh"] else "")
             + (f", cost {cost:.2f}" if cost else "")
-            + ".",
+            + "."
+            + (f" {d['unlabelled']} not labelled yet." if d.get("unlabelled") else ""),
             " ".join(
                 f"{p}: {c['prints']} print(s), {c['failed']} failed."
                 for p, c in d["by_printer"].items()

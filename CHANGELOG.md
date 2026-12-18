@@ -1,5 +1,22 @@
 # Changelog
 
+## Unreleased
+
+**Upgrade notes:** no config changes are needed. `print-warden check` now warns about a printer with no `maintenance`
+block (and prints one to paste) and about `upkeep.weigh_every_days` being unset while Spoolman is configured; both
+are warnings, not failures.
+
+- **One alert per failure** (Phase 61): Obico's PrintCancelled and PrintPaused notices wait 5 s and are logged, not
+  sent, when the warden has already alerted on the same print; Obico's failure detection still always alerts. Jobs
+  settled from Moonraker history after a warden restart are one alert per printer ("While the warden was away: …")
+  instead of one each.
+- **Upkeep that is switched on** (Phase 62): `print-warden check`, the Health page and the weekly digest say when a
+  printer has no maintenance items or weigh-ins are off, and check prints a starter `maintenance:` block (nozzle 300 h,
+  lubrication 200 h, belts 90 d) to paste. Nothing is written to printers.yaml.
+- **Unlabelled prints get a second ask** (Phase 63): a print still unlabelled 12 hours after it ended gets one
+  follow-up with the Good / Failed buttons, outside quiet hours, and the weekly digest counts the prints not labelled
+  yet.
+
 ## 0.22.0
 
 Since 0.21.0: quieter Klipper restarts, cold-room shutdowns with a Restart firmware button, and print costs that

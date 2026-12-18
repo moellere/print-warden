@@ -1539,3 +1539,54 @@ async def test_a_restart_tap_needs_klipper_shut_down_and_nothing_printing(
 async def test_no_mcp_tool_can_restart_firmware():
     names = [t.name for t in await server.mcp.list_tools()]
     assert not [n for n in names if "restart" in n or "firmware" in n]
+
+
+async def test_an_unlabelled_print_gets_one_follow_up(monkeypatch):
+    from print_warden import outcome
+    from print_warden.watcher import PrinterWatcher
+
+    prompts = []
+
+    async def notify(title, message, actions, image=None, tag=None, **kw):
+        prompts.append((title, [a for a, _ in actions], tag))
+        return True
+
+    async def calm(self):
+        return False
+
+    monkeypatch.setattr(server.HA, "notify_actionable", notify)
+    monkeypatch.setattr(PrinterWatcher, "quiet", calm)
+    now = time.time() + 30 * 86400  # clear of other tests' jobs
+    j = server.JOBS.create(printer="testp", name="followme")
+    server.JOBS.transition(j["id"], "staged")
+    server.JOBS.transition(j["id"], "printing")
+    server.JOBS.transition(j["id"], "done", finished_at=now - 13 * 3600)
+    monkeypatch.setattr(
+        server.JOBS, "since", lambda ts, printer=None: [server.JOBS.get(j["id"])]
+    )
+    assert await server.outcome_followups(now) == 1
+    title, actions, tag = prompts[-1]
+    assert title == "Still unlabelled: followme" and tag == outcome.tag(j["id"])
+    assert actions[0] == f"PRINT_WARDEN_OUTCOME_{j['id']}:good"
+    assert await server.outcome_followups(now + 3600) == 0  # asked once only
+
+
+def test_due_followups_window():
+    from print_warden import outcome
+
+    now = 1_000_000.0
+    base = {"state": "done", "outcome": None, "calibration": None}
+    jobs = [
+        {**base, "id": "fresh", "finished_at": now - 3600},
+        {**base, "id": "due", "finished_at": now - 13 * 3600},
+        {**base, "id": "old", "finished_at": now - 72 * 3600},
+        {**base, "id": "labelled", "finished_at": now - 13 * 3600, "outcome": "good"},
+        {
+            **base,
+            "id": "tower",
+            "finished_at": now - 13 * 3600,
+            "calibration": {"kind": "temp"},
+        },
+        {**base, "id": "asked", "finished_at": now - 13 * 3600},
+    ]
+    assert [j["id"] for j in outcome.due_followups(jobs, {"asked"}, now)] == ["due"]

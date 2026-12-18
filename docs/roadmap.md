@@ -745,3 +745,16 @@ no reminder could fire.
 
 Done when: garagex4 has a maintenance block and its first item shows hours since it was last done.
 
+## Phase 63 — Unlabelled prints get a second ask ✅ (build)
+
+4 of garagex4's last 9 prints had no outcome label, so the failure stats and the "failed before" warning worked from
+half the data.
+
+- ✅ A finished print unlabelled `outcome.FOLLOWUP_AFTER_S` (12 h) later gets one follow-up with the same Good /
+  Failed buttons under the same tag, from the hourly upkeep pass, never in quiet hours. Prints that ended over 48 h
+  ago, calibration towers and fault tests are not asked about; a print is followed up once.
+- ✅ The weekly digest counts the week's prints not labelled yet. The History page's **unlabelled** filter (Phase 51)
+  is where to catch up, and the follow-up links it.
+
+Done when: a print ignored at its first prompt gets labelled from the follow-up.
+
