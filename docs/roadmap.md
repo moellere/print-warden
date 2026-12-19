@@ -872,3 +872,8 @@ like last week, or what changed just before a print started failing.
 - ✅ `config_history` and `config_diff` (read-only MCP tools). `config.db` is in the backup.
 
 Done when: an edit to a printer's `printer.cfg` shows as a diff after its next restart.
+
+## Proposed, not scheduled
+
+- **A Bambu Lab backend**: a printer-link seam so a Bambu printer runs under the same start rules, bed check and
+  alerts. Waits on a Bambu owner to record prints and validate. See `docs/proposals/bambu-backend.md`.
