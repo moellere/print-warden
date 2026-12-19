@@ -858,3 +858,17 @@ wyolax1's bed had never been marked, so it read unknown: it could not auto-start
 
 Done when: wyolax1's bed reads clear or occupied after one tap.
 
+## Phase 72 — Klipper config history ✅ (build)
+
+`printer_health` compares Klipper's parsed settings with one known-good snapshot. It cannot say what a file looked
+like last week, or what changed just before a print started failing.
+
+- ✅ Every `*.cfg` under Moonraker's config root is recorded after each Klipper restart and hourly. A version is
+  kept only when the content changed, up to 50 per file. SAVE_CONFIG backups, hidden paths and `moonraker.conf`
+  are skipped.
+- ✅ A change after the first capture logs `config_changed` with lines added and removed per file. The status page
+  shows it for a week.
+- ✅ A `print_error` names the config files changed since the printer's last completed print.
+- ✅ `config_history` and `config_diff` (read-only MCP tools). `config.db` is in the backup.
+
+Done when: an edit to a printer's `printer.cfg` shows as a diff after its next restart.

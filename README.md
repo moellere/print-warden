@@ -141,6 +141,13 @@ firmware from a different Klipper release than the host (rebuild and flash); Kli
 saved bed meshes whose range grew by more than 0.1 mm. A new set of findings is one warning alert; `/healthz` carries
 their kinds for homelab-helper. Nothing on the printer is changed.
 
+**Klipper config history.** After every Klipper restart, and hourly, the warden reads each printer's `*.cfg` files
+through Moonraker and keeps every version that changed (50 per file, in `config.db`). `moonraker.conf`, hidden paths
+and Klipper's own `SAVE_CONFIG` backups are not kept. A change logs a `config_changed` event ("printer.cfg (+2 −1)"),
+the status page shows the latest change for a week, and a print that ends in an error names the files changed since
+the printer's last good print. `config_history(printer)` lists the versions, and `config_diff(printer, version)` shows
+one as a diff. It is read-only: nothing on the printer is changed.
+
 **Away mode.** With `presence.entity` (a `person.*`, a group, or `zone.home`, whose state is a head count), the
 warden reads Home Assistant every `presence.poll_s` (60) and keeps only the current answer and when the house emptied,
 in memory; presence is never written to disk. While nobody is home: no unattended start (unless

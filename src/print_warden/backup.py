@@ -30,7 +30,7 @@ import httpx
 
 from . import __version__, config
 
-DATABASES = ("jobs.db", "events.db", "bed.db")
+DATABASES = ("jobs.db", "events.db", "bed.db", "config.db")
 FILES = ("validation.json",)
 DIRS = ("profiles", "reference")
 

@@ -1780,3 +1780,25 @@ async def test_the_version_from_chat_and_a_weekly_nudge(monkeypatch):
     server.JOBS.kv_delete("version_nag")
     assert not await server.version_tick(1000.0)
     assert not (await server.warden_version())["update_available"]
+
+
+async def test_config_history_and_diff_tools(tmp_path, monkeypatch):
+    from print_warden.config_history import ConfigStore
+
+    store = ConfigStore(tmp_path / "config.db")
+    monkeypatch.setattr(server, "CONFIGS", store)
+    out = await server.config_history("testp")
+    assert out["versions"] == [] and out["note"]
+    store.add("testp", "printer.cfg", 100.0, 1.0, "[fan]\npin: PA1\n")
+    v2 = store.add("testp", "printer.cfg", 200.0, 2.0, "[fan]\npin: PA2\n")
+    out = await server.config_history("testp")
+    assert out["files"] == ["printer.cfg"] and out["note"] is None
+    assert [(v["version"], v["change"]) for v in out["versions"]] == [
+        (v2, "changed"),
+        (v2 - 1, "first seen"),
+    ]
+    d = await server.config_diff("testp", v2)
+    assert "-pin: PA1" in d["diff"] and "+pin: PA2" in d["diff"]
+    assert d["previous"] == v2 - 1
+    with pytest.raises(ValueError):
+        await server.config_diff("testp", 999)

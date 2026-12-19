@@ -17,6 +17,7 @@ from . import (
     bedcheck,
     calibration,
     cameras,
+    config_history,
     energy,
     failures,
     footprint,
@@ -100,7 +101,9 @@ class PrinterWatcher:
         jobs: JobStore | None = None,
         spoolman: Spoolman | None = None,
         bed: BedStore | None = None,
+        configs: config_history.ConfigStore | None = None,
     ):
+        self.configs = configs
         self.jobs = jobs
         self.spoolman = spoolman
         self.bed = bed
@@ -204,6 +207,9 @@ class PrinterWatcher:
         ):
             ev.data["room_c"] = room
             ev.message += f" Room {room:g} °C."
+        if ev.kind == "print_error" and (changed := self._config_changed()):
+            ev.data["config_changed"] = changed
+            ev.message += f"; Klipper config changed since the last good print: {', '.join(changed)}"
         if ev.kind == "print_paused" and (at := self._cancel_at()):
             ev.message += f"; cancels itself at {at} unless resumed"
         if ev.alert and cam:
@@ -264,6 +270,8 @@ class PrinterWatcher:
             self._spawn(self.ha.clear_notification(restart_tag(self.p.name)))
         if ev.kind == "klippy_ready":
             self.klippy_ready_at = time.time()
+            if self.configs:  # a config edit takes effect at a restart: see what it was
+                self._spawn(self.capture_config())
         elif ev.kind == "klippy_disconnected" and not ev.alert:
             self._spawn(self._disconnect_watch(time.time()))
         if ev.kind == "first_layer_check":
@@ -1080,6 +1088,43 @@ class PrinterWatcher:
             image=f"{self.cfg.public_url}/files/{ev.snapshot}" if ev.snapshot else None,
             tag=restart_tag(self.p.name),
         )
+
+    async def capture_config(self) -> list[dict[str, Any]]:
+        """Record this printer's Klipper config files; a change after the baseline is logged as `config_changed`.
+        Returns the changes."""
+        assert self.configs
+        try:
+            baseline, changes = await config_history.capture(
+                self.configs, self.p.name, self.p.moonraker
+            )
+        except httpx.HTTPError as e:
+            log.info("%s config history: %s", self.p.name, e)
+            return []
+        if changes and not baseline:
+            self.store.add(
+                Event(
+                    self.p.name,
+                    "config_changed",
+                    "info",
+                    f"Klipper config changed: {config_history.summary(changes)}",
+                    {"files": changes},
+                )
+            )
+        return changes
+
+    def _config_changed(self) -> list[str]:
+        """Config files changed since this printer's last completed print (none without one on record)."""
+        if not self.configs:
+            return []
+        good = next(
+            (
+                e["ts"]
+                for e in self.store.query(self.p.name, limit=500)
+                if e["kind"] == "print_complete"
+            ),
+            None,
+        )
+        return self.configs.changes_since(self.p.name, good) if good else []
 
     async def room_c(self) -> float | None:
         """The `room_sensor` reading in °C, or None with no sensor or no reading."""

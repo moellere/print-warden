@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+**Upgrade notes:** no config changes are needed. The warden now reads each printer's `*.cfg` files through Moonraker
+after Klipper restarts and hourly, and stores them in a new `config.db`, which backups include.
+
+- **Klipper config history** (Phase 72): every version of each printer's `*.cfg` files, with a `config_changed`
+  event and a line on the status page when one changes. A print that ends in an error names the files changed since
+  the last good print. `config_history` and `config_diff` list the versions and show a diff.
+
 ## 0.26.3
 
 Since 0.26.2: a Klipper disconnect reads as down, and one failed message no longer ends a watch. **Upgrade notes:** none.

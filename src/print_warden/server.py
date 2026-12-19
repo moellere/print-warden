@@ -73,6 +73,7 @@ from . import (
     upkeep_checks,
     validate,
 )
+from . import config_history as confhist
 from . import health as phealth
 from .bedcheck import BedStore
 from .events import Event, EventStore
@@ -107,8 +108,9 @@ if HA:
         HA.push_only = CFG.ntfy.only
 SPOOLMAN = Spoolman(CFG.spoolman_url) if CFG.spoolman_url else None
 BED = BedStore(CFG.storage_dir / "bed.db")
+CONFIGS = confhist.ConfigStore(CFG.storage_dir / "config.db")
 WATCHERS: dict[str, PrinterWatcher] = {
-    n: PrinterWatcher(CFG, p, STORE, HA, JOBS, SPOOLMAN, BED)
+    n: PrinterWatcher(CFG, p, STORE, HA, JOBS, SPOOLMAN, BED, CONFIGS)
     for n, p in CFG.printers.items()
 }
 UPLOADS = CFG.storage_dir / "models"
@@ -2958,6 +2960,10 @@ async def status_data() -> dict[str, Any]:
         )
         p["bed_since"] = BED.state(n)["since"]
         p["down_since"] = _down_since(n, time.time())
+        last = CONFIGS.last_change(n)
+        p["config_changed"] = (
+            last if last and time.time() - last["at"] < CONFIG_RECENT_S else None
+        )
     up = await upkeep_report()
     report["reorder"], report["drying"] = up["reorder"], up["drying"]
     report["forecast"] = up.get("forecast") or []
@@ -4222,6 +4228,73 @@ async def printer_health(printer: str, accept: bool = False) -> dict[str, Any]:
     return await _health(printer, accept)
 
 
+async def config_tick() -> dict[str, int]:
+    """Hourly: each connected printer's Klipper config files are recorded (a restart records them too). Returns
+    the number of changed files per printer."""
+    out = {}
+    for n, w in WATCHERS.items():
+        if w.mr.connected:
+            out[n] = len(await w.capture_config())
+    return out
+
+
+CONFIG_RECENT_S = 7 * 86400
+"""How long a config change shows on the status page."""
+
+
+def _local(ts: float) -> str:
+    return datetime.fromtimestamp(ts).astimezone().strftime("%Y-%m-%d %H:%M")
+
+
+def _version_row(printer: str, v: dict[str, Any]) -> dict[str, Any]:
+    return {**v, "at_local": _local(v["at"])}
+
+
+@mcp.tool()
+async def config_history(
+    printer: str, path: str | None = None, limit: int = 20
+) -> dict[str, Any]:
+    """Read-only: the versions of a printer's Klipper config files the warden has recorded, newest first, with the
+    lines each added and removed. `path` narrows to one file (as Moonraker names it, e.g. `printer.cfg`). The warden
+    records the `*.cfg` files after every Klipper restart and hourly; pass a `version` to `config_diff` to see it."""
+    _w(printer)
+    versions = CONFIGS.history(printer, path, max(1, min(limit, 200)))
+    files = sorted(p for p, v in CONFIGS.latest(printer).items() if not v["gone"])
+    return {
+        "printer": printer,
+        "files": files,
+        "versions": [_version_row(printer, v) for v in versions],
+        "note": None
+        if files
+        else "nothing recorded yet: the first capture runs at the next Klipper restart or hourly pass",
+    }
+
+
+@mcp.tool()
+async def config_diff(printer: str, version: int) -> dict[str, Any]:
+    """Read-only: what one recorded config version changed, as a unified diff against the version before it (a
+    file's first version shows in full). Versions come from `config_history`."""
+    _w(printer)
+    v = CONFIGS.get(printer, version)
+    if not v:
+        raise ValueError(f"no config version {version} for {printer}")
+    prev = CONFIGS.previous(printer, v["path"], version)
+    return {
+        "printer": printer,
+        "path": v["path"],
+        "version": version,
+        "at_local": _local(v["ts"]),
+        "previous": prev["id"] if prev else None,
+        "diff": confhist.diff(
+            prev["content"] if prev else None,
+            v["content"],
+            v["path"],
+            a=f"v{prev['id']}" if prev else "none",
+            b=f"v{version}",
+        ),
+    }
+
+
 async def todo_sync() -> list[str]:
     """Reorder findings as items on `upkeep.todo_entity` (a Home Assistant to-do list): added once, removed when
     the stock recovers. Returns the items on the list."""
@@ -4569,6 +4642,7 @@ async def upkeep_loop(interval_s: float = 3600) -> None:
             queue_nudges,
             down_nudges,
             version_tick,
+            config_tick,
         ):
             try:
                 await task()
