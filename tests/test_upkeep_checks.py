@@ -234,3 +234,10 @@ def test_health_shows_the_upgrade_notes():
         },
     )
     assert "<b>0.25.0:</b> add room_sensor" in page
+
+
+def test_health_text_wraps_inside_its_card():
+    page = healthpage.render(
+        {"ok": True, "printers": {}}, {"checks": {}, "version": "x"}
+    )
+    assert "td.r{white-space:normal;overflow-wrap:anywhere" in page
