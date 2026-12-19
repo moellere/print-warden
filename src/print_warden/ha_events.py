@@ -53,7 +53,13 @@ async def watch_notification_actions(
                     data = msg["event"].get("data", {})
                     action = data.get("action") or ""
                     if action.startswith("PRINT_WARDEN_"):
-                        await on_action(action, data)
+                        try:
+                            await on_action(action, data)
+                        except Exception:
+                            # one tap that failed is logged; the taps after it still arrive
+                            log.exception("HA action %s", action)
         except (TimeoutError, OSError, websockets.WebSocketException) as e:
             log.warning("HA websocket: %s", e)
+        except Exception:
+            log.exception("HA websocket")
         await asyncio.sleep(10)

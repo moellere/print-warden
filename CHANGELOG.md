@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+**Upgrade notes:** none.
+
+- **A Klipper disconnect reads as down**: Klipper sends no status update when it leaves Moonraker, so the warden kept
+  the last "ready" it heard. A disconnected printer showed Klipper ready on the Health and status pages, was never
+  raised by the 12-hour down reminder, and passed the start gate's Klipper check. It now reads "disconnected" until
+  Klipper is ready again. After Moonraker reconnects, the Klipper state reads unknown until the subscription answers.
+  An idle disconnect that Moonraker's reconnect shows as already ready no longer sends a "not back after 60 s" alert.
+- **One failure no longer ends a watch**: an unexpected error while handling one printer event, one phone tap, or one
+  round of Home Assistant entities ended that loop for good. A printer went unwatched, or taps stopped landing, until
+  the warden restarted, and nothing alerted. The error is now logged, and the loop goes on with the next message.
+  Background tasks such as prompts and timelapses also log their failures now.
+
 ## 0.26.2
 
 Since 0.26.1: a Moonraker outage that does not recover alerts a minute in. **Upgrade notes:** none.
