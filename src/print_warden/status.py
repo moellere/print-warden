@@ -164,6 +164,12 @@ def render(
                 f'<p class="bad">Down for {_e(nudges.ago(time.time() - t))}, since '
                 f"{_e(datetime.fromtimestamp(t).astimezone().strftime('%m/%d %H:%M'))}</p>"
             )
+        if p.get("config_changed"):
+            c = p["config_changed"]
+            rows.append(
+                f"<p>Klipper config changed {_e(nudges.ago(time.time() - float(c['at'])))} ago: "
+                f"{_e(c['path'])} (+{int(c['plus'])} −{int(c['minus'])})</p>"
+            )
         prog = p.get("progress_pct")
         if prog is not None:
             rows.append(

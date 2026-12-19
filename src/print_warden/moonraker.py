@@ -9,6 +9,7 @@ import logging
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote
 
 import httpx
 import websockets
@@ -263,6 +264,22 @@ async def history(base_url: str, limit: int = 50) -> list[dict[str, Any]]:
         )
         r.raise_for_status()
         return list(r.json().get("result", {}).get("jobs") or [])
+
+
+async def config_files(base_url: str) -> list[dict[str, Any]]:
+    """Every file under Moonraker's `config` root: path (relative), modified, size."""
+    async with httpx.AsyncClient(timeout=15) as c:
+        r = await c.get(f"{base_url}/server/files/list", params={"root": "config"})
+        r.raise_for_status()
+        return list(r.json().get("result") or [])
+
+
+async def config_file(base_url: str, path: str) -> str:
+    """One config file's text, read through Moonraker's file manager."""
+    async with httpx.AsyncClient(timeout=30) as c:
+        r = await c.get(f"{base_url}/server/files/config/{quote(path)}")
+        r.raise_for_status()
+        return r.text
 
 
 async def klippy_state(base_url: str) -> str:

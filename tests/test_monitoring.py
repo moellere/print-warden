@@ -729,3 +729,48 @@ async def test_a_background_task_failure_is_logged(w, caplog):
     w._spawn(boom())
     await asyncio.sleep(0.01)
     assert "lost alert" in caplog.text and not w._tasks
+
+
+async def test_a_config_edit_is_recorded_at_the_restart_and_named_on_a_failure(
+    w, tmp_path, monkeypatch
+):
+    import asyncio
+    import time
+
+    from print_warden import moonraker
+    from print_warden.config_history import ConfigStore
+
+    files = {"printer.cfg": (1.0, "[extruder]\npressure_advance: 0.04\n")}
+
+    async def config_files(base):
+        return [
+            {"path": p, "modified": m, "size": len(t)} for p, (m, t) in files.items()
+        ]
+
+    async def config_file(base, path):
+        return files[path][1]
+
+    monkeypatch.setattr(moonraker, "config_files", config_files)
+    monkeypatch.setattr(moonraker, "config_file", config_file)
+    w.configs = ConfigStore(tmp_path / "config.db")
+    await w._on_update({}, "notify_klippy_ready")  # the baseline
+    await asyncio.gather(*w._tasks)
+    w.store.add(Event("p", "print_complete", "info", "done", ts=time.time() - 5))
+    files["printer.cfg"] = (2.0, "[extruder]\npressure_advance: 0.08\n")
+    await w._on_update({}, "notify_klippy_ready")  # the edit takes effect
+    await asyncio.gather(*w._tasks)
+    changed = [e for e in w.store.query("p", limit=10) if e["kind"] == "config_changed"]
+    assert [e["message"] for e in changed] == [
+        "Klipper config changed: printer.cfg (+1 −1)"
+    ]
+    _printing_job(w.jobs)
+    await w.handle(
+        Event("p", "print_error", "critical", "Move out of range", alert=True)
+    )
+    err = w.store.query("p", limit=1)[0]
+    assert err["kind"] == "print_error"
+    assert err["message"].endswith(
+        "; Klipper config changed since the last good print: printer.cfg"
+    )
+    for t in list(w._tasks):  # the after-print prompts wait for minutes
+        t.cancel()

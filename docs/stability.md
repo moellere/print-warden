@@ -58,6 +58,8 @@ Names and argument names; `?` marks an optional argument. Result fields are only
 | `calibrate_bed_camera` | `printer`, `corners`, `calibrated_by` |
 | `capture_bed_reference` | `printer`, `authorized_by` |
 | `check_bed` | `printer` |
+| `config_diff` | `printer`, `version` |
+| `config_history` | `printer`, `path?`, `limit?` |
 | `delete_saved_batch` | `name` |
 | `fault_test` | `printer`, `requested_by` |
 | `footprint_check` | `job_id` |
@@ -242,7 +244,7 @@ Notification titles and wording are internal.
 ## Storage and backups (stable format, internal contents)
 
 `print-warden backup` writes a `.tar.gz` that `print-warden restore` of the same or a later version reads. It holds
-`jobs.db`, `events.db`, `bed.db`, `validation.json`, the warden's `profiles/`, the empty-bed `reference/` images and
+`jobs.db`, `events.db`, `bed.db`, `config.db` (Klipper config history), `validation.json`, the warden's `profiles/`, the empty-bed `reference/` images and
 a `manifest.json` (`version`,
 `created`, `files`). The database schemas are internal. A newer warden only ever adds columns to them, so an older
 database is upgraded in place when it opens.
