@@ -210,3 +210,17 @@ async def test_garagex4_replays_under_the_warden(tmp_path):
                 stopped["state"] == "failed"
                 and stopped["failure_cause"] == "emergency_stop"
             )
+
+
+def test_a_recording_keeps_the_multi_material_objects():
+    from print_warden.record import subscription
+
+    names = [
+        "toolhead", "extruder", "extruder1", "AFC", "AFC_stepper lane1", "AFC_hub Turtle_1", "mmu",
+        "mmu_machine", "toolchanger", "tool T0", "filament_switch_sensor runout", "gcode_macro START", "bed_mesh",
+    ]  # fmt: skip
+    objs = subscription(names)
+    for n in ("extruder1", "AFC", "AFC_stepper lane1", "AFC_hub Turtle_1", "mmu", "mmu_machine",
+              "toolchanger", "tool T0", "filament_switch_sensor runout", "bed_mesh"):  # fmt: skip
+        assert n in objs, n
+    assert "gcode_macro START" not in objs

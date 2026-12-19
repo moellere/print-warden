@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+**Upgrade notes:** none.
+
+- **Recordings keep multi-material objects**: `print-warden record` now also subscribes to AFC (Box Turtle), Happy
+  Hare and toolchanger objects and extra extruders, so a tester's recording shows what Phase 23 needs to read.
+  `docs/multi-material-testing.md` says how to make one and share it.
+
 ## 0.26.3
 
 Since 0.26.2: a Klipper disconnect reads as down, and one failed message no longer ends a watch. **Upgrade notes:** none.

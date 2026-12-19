@@ -137,17 +137,37 @@ def load(path: Path) -> list[dict[str, Any]]:
     return [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
 
 
+MULTI_MATERIAL = ("AFC", "mmu", "toolchanger")
+"""Multi-material objects a recording keeps: Armored Turtle's AFC (Box Turtle), Happy Hare (ERCF and others), and
+toolchangers, so a recording can show what the warden would need to read from them (Phase 23)."""
+MULTI_MATERIAL_PREFIXES = ("AFC_", "mmu_", "tool ", "extruder", "filament_tracker")
+
+
+def subscription(names: list[str]) -> dict[str, Any]:
+    """What a recording subscribes to: the warden's own objects, the config and mesh, and every multi-material
+    object the printer has."""
+    objs: dict[str, Any] = dict(moonraker.SUBSCRIBE)
+    objs.update({n: None for n in names if watched_object(n)})
+    objs.update(
+        {n: None for n in names if n in ("configfile", "bed_mesh") or n == "mcu"}
+    )
+    objs.update(
+        {
+            n: None
+            for n in names
+            if n in MULTI_MATERIAL or n.startswith(MULTI_MATERIAL_PREFIXES)
+        }
+    )
+    return objs
+
+
 async def _record(p: config.Printer, out: Path, minutes: float) -> str:
     async with httpx.AsyncClient(timeout=15) as c:
         names = (await c.get(f"{p.moonraker}/printer/objects/list")).json()["result"][
             "objects"
         ]
         info = (await c.get(f"{p.moonraker}/printer/info")).json()["result"]
-    objs: dict[str, Any] = dict(moonraker.SUBSCRIBE)
-    objs.update({n: None for n in names if watched_object(n)})
-    objs.update(
-        {n: None for n in names if n in ("configfile", "bed_mesh") or n == "mcu"}
-    )
+    objs = subscription(names)
     with out.open("w") as f:
 
         def write(line: dict[str, Any]) -> None:
