@@ -53,6 +53,8 @@ class MoonrakerClient:
                     self.ws_url, ping_interval=20, max_size=4 * 1024 * 1024
                 ) as ws:
                     self.connected = True
+                    # whatever Klipper was doing before the drop is unknown until the subscription answers
+                    self.state.pop("webhooks", None)
                     log.info("connected %s", self.ws_url)
                     await self._rpc(
                         ws,
@@ -67,17 +69,23 @@ class MoonrakerClient:
                             and "status" in msg["result"]
                         ):
                             self._merge(msg["result"]["status"])
-                            await self.listener(self.state, "snapshot")
+                            await self._tell("snapshot")
                         m = msg.get("method")
                         if m == "notify_status_update":
                             self._merge(msg["params"][0])
-                            await self.listener(self.state, None)
+                            await self._tell(None)
                         elif m in (
                             "notify_klippy_disconnected",
                             "notify_klippy_shutdown",
                             "notify_klippy_ready",
                         ):
-                            await self.listener(self.state, m)
+                            # Klipper sends no status update when it goes away: without this the last "ready" stands
+                            self.state.setdefault("webhooks", {})["state"] = {
+                                "notify_klippy_disconnected": "disconnected",
+                                "notify_klippy_shutdown": "shutdown",
+                                "notify_klippy_ready": "ready",
+                            }[m]
+                            await self._tell(m)
                             if m == "notify_klippy_ready":
                                 await self._rpc(
                                     ws,
@@ -86,12 +94,22 @@ class MoonrakerClient:
                                 )
             except (TimeoutError, OSError, websockets.WebSocketException) as e:
                 log.warning("moonraker %s: %s", self.ws_url, e)
+            except Exception:
+                # a message the loop could not read: reconnect, never stop watching
+                log.exception("moonraker %s", self.ws_url)
             finally:
                 # every failed attempt, not only the drop: the rule alerts once the outage has lasted a minute,
                 # which it can only see if a printer that never comes back keeps reporting it
                 self.connected = False
-                await self.listener(self.state, "transport_lost")
+                await self._tell("transport_lost")
             await asyncio.sleep(5)
+
+    async def _tell(self, signal: str | None) -> None:
+        """One update to the listener. A failure handling it is logged; it must not end the watch."""
+        try:
+            await self.listener(self.state, signal)
+        except Exception:
+            log.exception("moonraker %s: handling %s", self.ws_url, signal or "update")
 
     async def _objects(self) -> dict[str, Any]:
         """The fixed subscription plus whatever fans, runout and temperature sensors this printer has."""

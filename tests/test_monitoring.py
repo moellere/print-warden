@@ -591,3 +591,141 @@ async def test_a_cold_room_shutdown_quotes_the_room_sensor(w):
     ev = next(e for e in w.store.query("p", limit=5) if e["kind"] == "klippy_shutdown")
     assert ev["data"]["cause"] == "cold_room" and ev["data"]["room_c"] == 3.5
     assert "Room 3.5 °C." in ev["message"]
+
+
+class _FakeWS:
+    """One Moonraker websocket session: the messages it sends, then the connection closes."""
+
+    def __init__(self, msgs):
+        self.msgs = list(msgs)
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *a):
+        return False
+
+    async def send(self, m):
+        pass
+
+    def __aiter__(self):
+        return self
+
+    async def __anext__(self):
+        if not self.msgs:
+            raise StopAsyncIteration
+        import json
+
+        return json.dumps(self.msgs.pop(0))
+
+
+def _drive(monkeypatch, sessions, after=None):
+    """Run the watcher's real Moonraker loop over `sessions`, one per connect; `after(i)` runs after session i."""
+    import asyncio
+    import types
+
+    from print_warden import moonraker
+
+    queue = list(sessions)
+
+    def connect(*a, **kw):
+        if not queue:
+            raise asyncio.CancelledError
+        return _FakeWS(queue.pop(0))
+
+    async def sleep(s):
+        await asyncio.sleep(0)
+
+    monkeypatch.setattr(moonraker.websockets, "connect", connect)
+    monkeypatch.setattr(moonraker, "asyncio", types.SimpleNamespace(sleep=sleep))
+
+
+def _status(klippy):
+    return {
+        "result": {
+            "status": {
+                "webhooks": {"state": klippy, "state_message": ""},
+                "print_stats": {"state": "standby"},
+            }
+        }
+    }
+
+
+async def test_klipper_gone_reads_down_until_a_reconnect_sees_it_ready(w, monkeypatch):
+    import asyncio
+
+    monkeypatch.setattr(watcher_mod, "DISCONNECT_GRACE_S", 0.05)
+    # Klipper goes away and no status update says so; then Moonraker itself drops
+    _drive(monkeypatch, [[_status("ready"), {"method": "notify_klippy_disconnected"}]])
+    with pytest.raises(asyncio.CancelledError):
+        await w.mr.run()
+    assert w.status()["klippy"] == "disconnected"  # not the last "ready" it heard
+    # Moonraker comes back with Klipper ready, and sends no notify_klippy_ready for it
+    _drive(monkeypatch, [[_status("ready")]])
+    with pytest.raises(asyncio.CancelledError):
+        await w.mr.run()
+    assert w.status()["klippy"] == "ready"
+    await asyncio.gather(*w._tasks)
+    assert w.ha.alerts == []  # back inside the grace: no "not back after" alert
+    # gone again and staying gone: the grace alert still comes
+    _drive(monkeypatch, [[_status("ready"), {"method": "notify_klippy_disconnected"}]])
+    with pytest.raises(asyncio.CancelledError):
+        await w.mr.run()
+    await asyncio.gather(*w._tasks)
+    assert w.ha.alerts == ["critical"]
+
+
+async def test_a_reconnect_does_not_keep_the_old_klipper_state(w, monkeypatch):
+    import asyncio
+
+    _drive(monkeypatch, [[_status("ready")], []])  # the second session never answers
+    with pytest.raises(asyncio.CancelledError):
+        await w.mr.run()
+    assert w.status()["klippy"] is None
+
+
+async def test_an_event_that_fails_to_handle_does_not_end_the_watch(w, monkeypatch):
+    import asyncio
+
+    real = w.handle
+    calls = []
+
+    async def handle(ev, cam=None):
+        calls.append(ev.kind)
+        if len(calls) == 1:
+            raise RuntimeError("bug in one handler")
+        await real(ev, cam)
+
+    monkeypatch.setattr(w, "handle", handle)
+    _drive(
+        monkeypatch,
+        [
+            [
+                _status("ready"),
+                {"method": "notify_klippy_shutdown"},
+                {"method": "notify_klippy_ready"},
+            ],
+            [_status("ready")],
+        ],
+    )
+    with pytest.raises(
+        asyncio.CancelledError
+    ):  # the loop ran until told to stop, not until the bug
+        await w.mr.run()
+    assert calls[:2] == ["klippy_shutdown", "klippy_ready"]
+    kinds = [e["kind"] for e in w.store.query("p", since=0, limit=10)]
+    assert (
+        "klippy_ready" in kinds and "moonraker_reconnected" in kinds
+    )  # the second session was watched too
+    await asyncio.gather(*w._tasks)
+
+
+async def test_a_background_task_failure_is_logged(w, caplog):
+    import asyncio
+
+    async def boom():
+        raise RuntimeError("lost alert")
+
+    w._spawn(boom())
+    await asyncio.sleep(0.01)
+    assert "lost alert" in caplog.text and not w._tasks

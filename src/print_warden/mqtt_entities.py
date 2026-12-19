@@ -122,7 +122,13 @@ class MqttEntities:
                     await client.publish(AVAILABILITY, "online", retain=True)
                     try:
                         while True:
-                            await self.publish(client, snapshot())
+                            try:
+                                rows = snapshot()
+                            except Exception:
+                                # entities that could not be read this round are published next round
+                                log.exception("mqtt entities")
+                            else:
+                                await self.publish(client, rows)
                             await asyncio.sleep(interval_s)
                     except asyncio.CancelledError:
                         await client.publish(AVAILABILITY, "offline", retain=True)

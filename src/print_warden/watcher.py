@@ -136,13 +136,17 @@ class PrinterWatcher:
     async def _on_update(self, state: dict[str, Any], signal: str | None) -> None:
         self.last_update = time.time()
         for ev in self.rules.evaluate(state, signal):
-            if (
-                ev.kind == "klippy_shutdown"
-                and self.p.power_device
-                and await self._mains_off()
-            ):
-                with_mains_off(ev)
-            await self.handle(ev)
+            try:
+                if (
+                    ev.kind == "klippy_shutdown"
+                    and self.p.power_device
+                    and await self._mains_off()
+                ):
+                    with_mains_off(ev)
+                await self.handle(ev)
+            except Exception:
+                # one event that could not be handled is logged; the ones after it, and the watch, go on
+                log.exception("%s: handling %s", self.p.name, ev.kind)
         if signal == "snapshot":
             await self.reconcile_jobs()
         self._watch_pause()
@@ -158,7 +162,13 @@ class PrinterWatcher:
     def _spawn(self, coro: Any) -> None:
         t = asyncio.create_task(coro)
         self._tasks.add(t)
-        t.add_done_callback(self._tasks.discard)
+        t.add_done_callback(self._done)
+
+    def _done(self, t: asyncio.Task[Any]) -> None:
+        """A background task's failure is logged, not left for the garbage collector to mention."""
+        self._tasks.discard(t)
+        if not t.cancelled() and (e := t.exception()) is not None:
+            log.error("%s: %s failed", self.p.name, t.get_coro(), exc_info=e)
 
     async def handle(self, ev: Event, snapshot_camera: str | None = None) -> None:
         if ev.kind in OBICO_ECHOES and ev.alert and "echo_of" not in ev.data:
@@ -1046,7 +1056,8 @@ class PrinterWatcher:
         """An idle printer's Klipper disconnect: alert only if it is not ready again within `DISCONNECT_GRACE_S` (a
         FIRMWARE_RESTART, or Klipper's own restart, takes seconds)."""
         await asyncio.sleep(DISCONNECT_GRACE_S)
-        if self.klippy_ready_at >= since:
+        # back by notify_klippy_ready, or seen ready by a Moonraker reconnect that never sends one
+        if self.klippy_ready_at >= since or self.status().get("klippy") == "ready":
             return
         ev = Event(
             self.p.name,
