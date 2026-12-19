@@ -184,7 +184,11 @@ def _services(s: dict[str, Any]) -> str:
             _row(
                 "Version",
                 f"{_e(s.get('version'))} · <b>{_e(s.get('latest'))} is out</b><br>"
-                f'<code class="mute">{_e(s["update"])}</code>',
+                f'<code class="mute">{_e(s["update"])}</code>'
+                + "".join(
+                    f"<br><b>{_e(n['version'])}:</b> {_e(n['notes'])}"
+                    for n in s.get("upgrade_notes") or []
+                ),
                 "warn",
             )
         )

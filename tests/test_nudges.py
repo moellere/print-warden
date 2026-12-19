@@ -71,3 +71,11 @@ def test_a_room_warm_enough_to_restart():
     assert not nudges.warm_enough(7.9, 5.0)
     assert nudges.warm_enough(8.0, 5.0)
     assert not nudges.warm_enough(None, 5.0) and not nudges.warm_enough(9.0, None)
+
+
+def test_an_unmarked_bed_is_asked_about_once():
+    unknown = {"state": "unknown", "since": None}
+    assert nudges.unknown_bed_ask_due(unknown, False, False)
+    assert not nudges.unknown_bed_ask_due(unknown, False, True)  # asked already
+    assert not nudges.unknown_bed_ask_due(unknown, True, False)  # printing
+    assert not nudges.unknown_bed_ask_due({"state": "clear"}, False, False)

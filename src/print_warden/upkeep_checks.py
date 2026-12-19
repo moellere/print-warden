@@ -5,7 +5,9 @@ request: Moonraker's history (and so how a print restarted mid-way is settled) i
 clock, so a skew past `SKEW_WARN_S` is worth fixing with NTP. `latest_release` asks GitHub's public tags API for the
 newest `vX.Y.Z` tag (releases are tags; the repository publishes no GitHub Release objects), once a day at most, and
 sends nothing but that request; `server.update_check: false` turns it off. `minors_behind` says how far back the
-running version is, for the weekly reminder.
+running version is, for the weekly reminder. `upgrade_notes` reads CHANGELOG.md at the newest tag (one request per
+tag) and `notes_between` keeps each release's upgrade notes newer than the running version, so a warden several
+releases behind says what changes before it is updated.
 `update_command` is how to update, by how the warden was deployed (`PRINT_WARDEN_BUILD`, set by the Dockerfile).
 """
 
@@ -21,6 +23,11 @@ SKEW_WARN_S = 30.0
 TAGS_URL = "https://api.github.com/repos/moellere/print-warden/tags?per_page=50"
 RELEASE_CACHE_S = 86400
 _RELEASE: dict[str, object] = {"at": 0.0, "tag": None}
+CHANGELOG_URL = (
+    "https://raw.githubusercontent.com/moellere/print-warden/{tag}/CHANGELOG.md"
+)
+_NOTES: dict[str, list[dict[str, str]]] = {}
+NOTES_MAX = 600
 
 
 async def clock_skew(moonraker: str, client: httpx.AsyncClient) -> float | None:
@@ -102,3 +109,38 @@ def update_command(tag: str) -> str:
         f"./update.sh {tag} in the deploy folder (in a git clone: git fetch --tags && git checkout {tag}, "
         "then docker compose up -d --build)"
     )
+
+
+def notes_between(changelog: str, running: str, latest: str) -> list[dict[str, str]]:
+    """Each `## X.Y.Z` section newer than `running` and not newer than `latest`, newest first, as {version, notes}:
+    the text after **Upgrade notes:** in its opening paragraph (the whole paragraph when it has none)."""
+    out = []
+    for block in changelog.split("\n## ")[1:]:
+        head, _, body = block.partition("\n")
+        version = head.strip()
+        if not version[:1].isdigit():
+            continue
+        if not (newer(version, running) and not newer(version, latest)):
+            continue
+        para = " ".join(body.strip().split("\n\n")[0].split())
+        _, marker, after = para.partition("**Upgrade notes:**")
+        text = (after if marker else para).strip()
+        if len(text) > NOTES_MAX:
+            text = text[: NOTES_MAX - 1].rstrip() + "…"
+        out.append({"version": version, "notes": text})
+    return sorted(out, key=lambda n: _version(n["version"]), reverse=True)
+
+
+async def upgrade_notes(
+    client: httpx.AsyncClient, tag: str, running: str
+) -> list[dict[str, str]]:
+    """`notes_between` from CHANGELOG.md at `tag`; empty when it cannot be read. Fetched once per tag."""
+    if tag not in _NOTES:
+        try:
+            r = await client.get(CHANGELOG_URL.format(tag=tag), timeout=5)
+        except httpx.HTTPError:
+            return []
+        if r.status_code != 200:
+            return []
+        _NOTES[tag] = notes_between(r.text, "0", tag)
+    return [n for n in _NOTES[tag] if newer(n["version"], running)]
