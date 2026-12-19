@@ -87,9 +87,10 @@ class MoonrakerClient:
             except (TimeoutError, OSError, websockets.WebSocketException) as e:
                 log.warning("moonraker %s: %s", self.ws_url, e)
             finally:
-                if self.connected:
-                    self.connected = False
-                    await self.listener(self.state, "transport_lost")
+                # every failed attempt, not only the drop: the rule alerts once the outage has lasted a minute,
+                # which it can only see if a printer that never comes back keeps reporting it
+                self.connected = False
+                await self.listener(self.state, "transport_lost")
             await asyncio.sleep(5)
 
     async def _objects(self) -> dict[str, Any]:

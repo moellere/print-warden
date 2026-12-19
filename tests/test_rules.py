@@ -365,3 +365,49 @@ def test_a_cold_room_is_not_a_wiring_fault():
     ev = r.evaluate(st, "notify_klippy_shutdown", now=1000)[0]
     assert ev.data["cause"] == "cold_room" and ev.severity == "warning"
     assert "min_temp" in ev.message and "wiring fault" in ev.message
+
+
+async def test_a_printer_that_never_comes_back_still_alerts(monkeypatch):
+    import asyncio
+
+    from print_warden import moonraker
+
+    def refuse(*a, **kw):
+        raise OSError("connection refused")
+
+    signals = []
+    clock = {"t": 1000.0}
+    r = RuleEngine("p", Rules())
+    events = []
+
+    async def listener(state, signal):
+        signals.append(signal)
+        events.extend(r.evaluate(state, signal, now=clock["t"]))
+
+    tries = {"n": 0}
+
+    async def sleep(s):
+        clock["t"] += s
+        tries["n"] += 1
+        if tries["n"] >= 20:
+            raise asyncio.CancelledError
+
+    monkeypatch.setattr(moonraker.websockets, "connect", refuse)
+    monkeypatch.setattr(moonraker.asyncio, "sleep", sleep)
+    c = moonraker.MoonrakerClient("ws://x/websocket", listener)
+    try:
+        await c.run()
+    except asyncio.CancelledError:
+        pass
+    assert set(signals) == {
+        "transport_lost"
+    }  # never connected, still reported each try
+    alerts = [e for e in events if e.alert]
+    assert len(alerts) == 1 and alerts[0].severity == "critical"
+    assert alerts[0].message == "Moonraker unreachable for 65 s"
+
+
+def test_outage_lengths_read_as_time():
+    from print_warden.rules import span
+
+    assert (span(45), span(600), span(123294)) == ("45 s", "10 min", "34 h")
