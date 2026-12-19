@@ -1,8 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.27.0
 
-**Upgrade notes:** no config changes are needed. The warden now reads each printer's `*.cfg` files through Moonraker
+Since 0.26.3: Klipper config history, and a call for multi-material testers. **Upgrade notes:** no config changes are needed. The warden now reads each printer's `*.cfg` files through Moonraker
 after Klipper restarts and hourly, and stores them in a new `config.db`, which backups include.
 
 - **Klipper config history** (Phase 72): every version of each printer's `*.cfg` files, with a `config_changed`
