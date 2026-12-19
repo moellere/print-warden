@@ -8,6 +8,13 @@ starts jobs only with the operator's permission, then watches: deterministic rul
 Obico's spaghetti verdicts via webhook, snapshots from any HTTP camera, timelapse frames per layer, and
 alerts fanned out through one Home Assistant webhook. Exposes an MCP server (Streamable HTTP at `/mcp`).
 
+> **Testers wanted: multi-material.** Do you run a Box Turtle (AFC), an ERCF or another Happy Hare unit, a
+> toolchanger, or a multi-extruder toolhead on Klipper? Multi-material support (one Spoolman spool per lane, per-tool
+> material checks, usage off every spool) is being built on the
+> [`multi-material`](https://github.com/moellere/print-warden/tree/multi-material) branch, and it needs recordings
+> from real machines. Recording is read-only and doesn't need a warden install. See
+> [the testing guide](https://github.com/moellere/print-warden/blob/multi-material/docs/multi-material-testing.md).
+
 ## Trust gradient
 
 | Action | Who decides |

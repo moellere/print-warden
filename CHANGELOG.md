@@ -8,6 +8,8 @@ after Klipper restarts and hourly, and stores them in a new `config.db`, which b
 - **Klipper config history** (Phase 72): every version of each printer's `*.cfg` files, with a `config_changed`
   event and a line on the status page when one changes. A print that ends in an error names the files changed since
   the last good print. `config_history` and `config_diff` list the versions and show a diff.
+- **Testers wanted for multi-material**: the README points owners of AFC, Happy Hare, toolchanger and multi-extruder
+  printers to the `multi-material` branch and its testing guide.
 
 ## 0.26.3
 
