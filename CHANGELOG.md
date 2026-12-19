@@ -1,8 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.27.1
 
-**Upgrade notes:** none.
+Since 0.27.0: G2/G3 arcs in the gcode are followed. **Upgrade notes:** none.
 
 - **Arcs in the gcode are followed**: with arc fitting on in a printer's profile, the slicer writes curves as G2/G3
   moves, which the preview, the first-layer footprint (the bed check) and the bed-fit check skipped. A curve was
