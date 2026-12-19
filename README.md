@@ -636,5 +636,5 @@ CI runs the same four on every push and pull request.
 
 ## Credits
 
-- **Brent Tuggle** ([agripnt](https://github.com/agripnt)): the G2/G3 arc handling the warden uses to read sliced
+- [agripnt](https://github.com/agripnt): the G2/G3 arc handling the warden uses to read sliced
   gcode is adapted from his 3d-model-optimizer.

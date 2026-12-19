@@ -2,7 +2,8 @@
 the bed-fit extents). With arc fitting on, a slicer writes curves as G2 (clockwise) and G3 (counter-clockwise) moves
 with I/J centre offsets, which Klipper runs with `[gcode_arcs]`; a reader that only knows G0/G1 loses them.
 
-The arc subdivision is adapted from Brent Tuggle's (agripnt) `render_gcode_layers.py` in his 3d-model-optimizer."""
+The arc subdivision is adapted from `render_gcode_layers.py` in 3d-model-optimizer by
+https://github.com/agripnt (Apache-2.0 with his permission)."""
 
 from __future__ import annotations
 
