@@ -1,8 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.26.0
 
-**Upgrade notes:** no config changes are needed. The Health page and `warden_version` now fetch `CHANGELOG.md`
+Since 0.25.0: the upgrade notes of every skipped release, and a bed nobody has marked asked about once. **Upgrade notes:** no config changes are needed. The Health page and `warden_version` now fetch `CHANGELOG.md`
 from raw.githubusercontent.com once per new release while the warden is behind (off with `server.update_check: false`).
 
 - **What changed since your version** (Phase 70): a warden behind the newest release lists each release in between
