@@ -163,3 +163,74 @@ def test_health_lists_what_is_not_set_up():
         {"ok": True, "printers": {}}, {"checks": {}, "version": "x"}
     )
     assert "<h2>Setup</h2>" not in empty
+
+
+CHANGELOG = """# Changelog
+
+## Unreleased
+
+Not out yet.
+
+## 0.25.0
+
+Since 0.24.0: things. **Upgrade notes:** `room_sensor` is a new optional
+printer key.
+
+- bullet
+
+## 0.24.0
+
+Since 0.23.0: more things. **Upgrade notes:** no config changes are needed.
+
+## 0.22.0
+
+A release with no marker.
+
+## 0.21.0
+
+Old.
+"""
+
+
+def test_upgrade_notes_between_versions():
+    notes = upkeep_checks.notes_between(CHANGELOG, "0.21.0", "v0.25.0")
+    assert [n["version"] for n in notes] == ["0.25.0", "0.24.0", "0.22.0"]
+    assert notes[0]["notes"] == "`room_sensor` is a new optional printer key."
+    assert notes[2]["notes"] == "A release with no marker."
+    assert upkeep_checks.notes_between(CHANGELOG, "0.24.0", "v0.24.0") == []
+
+
+async def test_upgrade_notes_are_read_once_per_tag():
+    calls = []
+
+    def handler(r):
+        calls.append(str(r.url))
+        return httpx.Response(200, text=CHANGELOG)
+
+    c = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    upkeep_checks._NOTES.clear()
+    got = await upkeep_checks.upgrade_notes(c, "v0.25.0", "0.23.0")
+    assert [n["version"] for n in got] == ["0.25.0", "0.24.0"]
+    assert calls == [
+        "https://raw.githubusercontent.com/moellere/print-warden/v0.25.0/CHANGELOG.md"
+    ]
+    again = await upkeep_checks.upgrade_notes(c, "v0.25.0", "0.24.0")
+    assert [n["version"] for n in again] == ["0.25.0"] and len(calls) == 1
+    gone = httpx.AsyncClient(
+        transport=httpx.MockTransport(lambda r: httpx.Response(404))
+    )
+    assert await upkeep_checks.upgrade_notes(gone, "v9.0.0", "0.1.0") == []
+
+
+def test_health_shows_the_upgrade_notes():
+    page = healthpage.render(
+        {"ok": True, "printers": {}},
+        {
+            "checks": {},
+            "version": "0.21.0",
+            "latest": "v0.25.0",
+            "update": "./update.sh v0.25.0",
+            "upgrade_notes": [{"version": "0.25.0", "notes": "add room_sensor"}],
+        },
+    )
+    assert "<b>0.25.0:</b> add room_sensor" in page

@@ -1622,6 +1622,33 @@ async def test_a_forgotten_bed_and_an_old_job_are_asked_about(
     assert await server.queue_nudges(now + 25 * 3600) == 1
 
 
+async def test_a_bed_nobody_marked_is_asked_about_once(
+    phone, clean_queues, monkeypatch
+):
+    from print_warden.watcher import PrinterWatcher
+
+    async def calm(self):
+        return False
+
+    monkeypatch.setattr(PrinterWatcher, "quiet", calm)
+    _ready_printer("testp")
+    _ready_printer("testq")
+    real = server.BED.state
+    monkeypatch.setattr(
+        server.BED,
+        "state",
+        lambda n: (
+            {"state": "unknown", "since": None, "note": None}
+            if n == "testq"
+            else real(n)
+        ),
+    )
+    server.JOBS.kv_delete("bed_unknown_asked:testq")
+    assert await server.queue_nudges() == 1
+    assert phone[-1] == "print_warden_bed_testq"
+    assert await server.queue_nudges() == 0
+
+
 async def test_a_printer_left_down_is_raised_daily_and_a_warm_room_offers_the_restart(
     clean_queues, monkeypatch
 ):
@@ -1727,7 +1754,13 @@ async def test_the_version_from_chat_and_a_weekly_nudge(monkeypatch):
     )
     monkeypatch.setattr(server.HA, "alert", alert)
     monkeypatch.setattr(upkeep_checks, "latest_release", latest)
+
+    async def notes(c, tag, running):
+        return [{"version": "99.0.0", "notes": "read this"}]
+
+    monkeypatch.setattr(upkeep_checks, "upgrade_notes", notes)
     v = await server.warden_version()
+    assert v["upgrade_notes"] == [{"version": "99.0.0", "notes": "read this"}]
     assert (
         v["version"] == __version__
         and v["latest"] == "v99.0.0"

@@ -144,7 +144,9 @@ touched, and a `compose.yml` or `slicer/house-rules.json` you edited is kept, wi
 it as `<file>.new` (`--no-build` skips the rebuild). In a git clone, `git fetch --tags && git checkout v<version>`,
 then `docker compose up -d --build`; `update.sh` refuses to run there. The Health page names the newest release and the command for the way it was
 deployed (`server.update_check: false` stops its once-a-day request to GitHub's tags API), `warden_version()` says
-the same from chat, and a warden more than one minor release behind sends one info alert a week. Schema changes are additive and applied at start-up (new columns are
+the same from chat, and a warden more than one minor release behind sends one info alert a week. Both list the
+upgrade notes of every release between the running version and the newest (from `CHANGELOG.md` at that tag, fetched
+from raw.githubusercontent.com once per tag). Schema changes are additive and applied at start-up (new columns are
 added to existing databases). Read `CHANGELOG.md` first: some releases change defaults (0.2.0 adds
 `curr_bed_type: High Temp Plate` to the house rules and blocks starts until the bed is marked clear after a print).
 

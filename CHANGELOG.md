@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+**Upgrade notes:** no config changes are needed. The Health page and `warden_version` now fetch `CHANGELOG.md`
+from raw.githubusercontent.com once per new release while the warden is behind (off with `server.update_check: false`).
+
+- **What changed since your version** (Phase 70): a warden behind the newest release lists each release in between
+  with its upgrade notes, on the Health page and from `warden_version`.
+- **A bed nobody has marked is asked about** (Phase 71): an idle printer whose bed reads unknown is asked once
+  whether it is clear, with the Bed cleared button.
+
 ## 0.25.0
 
 Since 0.24.0: a printer left down is raised daily, a restart offered when the room warms, and one Setup checklist. **Upgrade notes:** no config changes are needed. `room_sensor` is a new optional printer key (a Home Assistant

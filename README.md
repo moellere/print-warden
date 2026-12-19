@@ -233,7 +233,8 @@ printer, retained on the broker so they survive an HA restart, and unavailable w
 
 The bed is a recorded fact: a print starting or ending marks it `occupied`, and every start is blocked until a human
 marks it clear (the "Bed cleared" phone button sent after each print, or `mark_bed_clear` with the operator's words).
-A bed left occupied for 12 hours with no print running and a job queued gets the Bed cleared prompt again, at most once
+A printer whose bed nobody has marked yet (it reads unknown) is asked once, with the same button; ignoring it leaves
+it unknown. A bed left occupied for 12 hours with no print running and a job queued gets the Bed cleared prompt again, at most once
 a day and never in quiet hours; the Status page shows how long it has been occupied and how many jobs wait. A job still
 queued a week after it was added is asked about once ("Still want …?", with Skip; ignore it to keep the job).
 
@@ -540,7 +541,8 @@ warns when a printer host's clock is more than 30 s off the warden's (Moonraker'
 on NTP), and when a newer release is out, with the update command for an image or a source build
 (`server.update_check: false` turns the daily check off; it reads the repository's newest `vX.Y.Z` tag). From chat,
 `warden_version()` gives the running version, the newest release and the update command; while the warden runs more
-than one minor release behind, it sends one info alert a week. Each card also says who cooled the printer after its last
+than one minor release behind, it sends one info alert a week. When it is behind, both list each release in between
+with its upgrade notes (config keys, steps), read once from `CHANGELOG.md` at the newest tag. Each card also says who cooled the printer after its last
 failed or cancelled print: the printer's own macro, or the warden, which switches off heaters still on
 `cool_after_error_s` / `cool_after_cancel_s` (per printer, 120 s each by default) after the print stopped. It links
 the raw `/healthz` JSON, which stays the contract for monitors.

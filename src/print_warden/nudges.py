@@ -6,6 +6,9 @@
   bed that blocks nothing is not worth a reminder.
 - **A job queued for a week:** each job still queued `STALE_AFTER_S` after it was created is asked about once, with
   **Skip** (undoable from the inbox). Ignoring the prompt keeps it queued.
+- **A bed nobody has marked:** a printer whose bed ledger reads `unknown` (never marked clear or occupied, e.g. a
+  printer added since the last print) and that is not printing is asked once whether the bed is clear, with **Bed
+  cleared**. Ignoring it leaves the bed unknown: the warden never decides for itself.
 - **A printer that stays down:** Klipper not ready (shut down, disconnected, or Moonraker unreachable) for
   `DOWN_AFTER_S` is raised again at most once every `DOWN_EVERY_S`, with the cause and, for a shutdown with nothing
   printing, the **Restart firmware** button. `down_since` reads when it went down from the event log.
@@ -43,6 +46,10 @@ def bed_reminder_due(
         and now - since >= BED_AFTER_S
         and (last_sent is None or now - last_sent >= BED_EVERY_S)
     )
+
+
+def unknown_bed_ask_due(bed: dict[str, Any], printing: bool, asked: bool) -> bool:
+    return bed.get("state") == "unknown" and not printing and not asked
 
 
 def stale_jobs(

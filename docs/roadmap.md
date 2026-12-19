@@ -837,3 +837,24 @@ Every month in `printer_stats` showed $0 and 0 kWh: no spool has a price and no 
 
 Done when: after setup, a garagex4 print shows a real cost and an estimated kWh.
 
+## Phase 70 — What changed since your version ✅ (build)
+
+The deployed warden was four minor releases behind on 12/19, and each release in between had its own upgrade notes.
+
+- ✅ `upkeep_checks.upgrade_notes` reads `CHANGELOG.md` at the newest tag (once per tag) and `notes_between` keeps
+  each release newer than the running one with the text after its **Upgrade notes:** marker.
+- ✅ `warden_version()` returns `upgrade_notes`; the Health page's Version row lists them under the update command.
+  Nothing is fetched while `server.update_check` is off or the warden is current. `/healthz` is unchanged.
+
+Done when: a warden on 0.21 lists the 0.22–0.25 notes before it is updated.
+
+## Phase 71 — A bed nobody has marked is asked about ✅ (build)
+
+wyolax1's bed had never been marked, so it read unknown: it could not auto-start and the forgotten-bed reminder
+(Phase 64) never applied.
+
+- ✅ An idle printer whose bed reads unknown gets one "is the bed clear?" with **Bed cleared** from the hourly pass,
+  never in quiet hours. Ignoring it leaves the bed unknown; the warden never marks it itself.
+
+Done when: wyolax1's bed reads clear or occupied after one tap.
+

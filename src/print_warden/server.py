@@ -225,14 +225,20 @@ async def _latest() -> str | None:
 @mcp.tool()
 async def warden_version() -> dict[str, Any]:
     """The warden's running version, the newest release (checked at most daily; none with `server.update_check: false`)
-    and, when that is newer, how to update. Read-only."""
+    and, when that is newer, how to update and `upgrade_notes`: each release in between with what it asks of the
+    operator (config keys, steps), from the CHANGELOG at the newest tag. Read-only."""
     latest = await _latest()
     newer = upkeep_checks.newer(latest, __version__)
+    notes: list[dict[str, str]] = []
+    if newer and latest:
+        async with httpx.AsyncClient(timeout=5) as c:
+            notes = await upkeep_checks.upgrade_notes(c, latest, __version__)
     return {
         "version": __version__,
         "latest": latest,
         "update_available": newer,
         "update": upkeep_checks.update_command(latest) if newer and latest else None,
+        "upgrade_notes": notes,
     }
 
 
@@ -2848,6 +2854,11 @@ async def _services() -> dict[str, Any]:
             skew[n] = await upkeep_checks.clock_skew(w.p.moonraker, c)
         if CFG.update_check:
             latest = await upkeep_checks.latest_release(c)
+        notes = (
+            await upkeep_checks.upgrade_notes(c, latest, __version__)
+            if latest and upkeep_checks.newer(latest, __version__)
+            else []
+        )
     data = {
         "checks": checks,
         "free_gb": free,
@@ -2858,6 +2869,7 @@ async def _services() -> dict[str, Any]:
         "update": upkeep_checks.update_command(latest)
         if latest and upkeep_checks.newer(latest, __version__)
         else None,
+        "upgrade_notes": notes,
     }
     _SERVICES.update(at=time.time(), data=data)
     return data
@@ -4404,8 +4416,8 @@ async def outcome_followups(now: float | None = None) -> int:
 
 
 async def queue_nudges(now: float | None = None) -> int:
-    """`nudges`: the Bed cleared prompt again for a bed left occupied with a job waiting, and one Skip ask for a job
-    queued a week. Never in quiet hours. Returns how many prompts were sent."""
+    """`nudges`: the Bed cleared prompt again for a bed left occupied with a job waiting, one ask for a bed nobody has
+    marked, and one Skip ask for a job queued a week. Never in quiet hours. Returns how many prompts were sent."""
     now = time.time() if now is None else now
     if not HA or (WATCHERS and await next(iter(WATCHERS.values())).quiet()):
         return 0
@@ -4426,6 +4438,18 @@ async def queue_nudges(now: float | None = None) -> int:
                 tag=f"print_warden_bed_{n}",
             )
             JOBS.kv_set(f"bed_nudge:{n}", str(now))
+            sent += 1
+        elif nudges.unknown_bed_ask_due(
+            bed, printing, bool(JOBS.kv_get(f"bed_unknown_asked:{n}"))
+        ):
+            await HA.notify_actionable(
+                f"{n}: is the bed clear?",
+                f"Nobody has marked {n}'s bed clear or occupied yet, so it cannot auto-start and is never reminded "
+                "about. Tap once it is empty; ignore this to leave it unknown.",
+                [(f"PRINT_WARDEN_BEDCLEAR_{n}", "Bed cleared")],
+                tag=f"print_warden_bed_{n}",
+            )
+            JOBS.kv_set(f"bed_unknown_asked:{n}", str(now))
             sent += 1
         asked = {j["id"] for j in queued if JOBS.kv_get(f"stale_asked:{j['id']}")}
         for j in nudges.stale_jobs(queued, asked, now):
