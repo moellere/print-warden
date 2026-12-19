@@ -19,6 +19,14 @@ from .upkeep_checks import SKEW_WARN_S
 
 STALE_S = 30
 LOW_DISK_GB = 2.0
+PAGE_CSS = """
+.card{min-width:0}.card.wide{grid-column:1/-1}
+td:first-child{width:32%;padding-right:10px}
+td.r{white-space:normal;overflow-wrap:anywhere;text-align:left}
+code{white-space:pre-wrap;overflow-wrap:anywhere}
+"""
+"""The shared table style keeps values on one line (short durations on Status); the hints, commands and notes here
+are sentences, so they wrap inside their card."""
 
 
 def _e(v: Any) -> str:
@@ -213,7 +221,7 @@ def _setup(gaps: list[dict[str, str]]) -> str:
         for g in gaps
     )
     return (
-        '<section class="card"><h2>Setup</h2>'
+        '<section class="card wide"><h2>Setup</h2>'
         '<p class="mute">Not configured yet; the line goes in printers.yaml (or where it says), then restart.</p>'
         f"<table>{rows}</table></section>"
     )
@@ -236,7 +244,7 @@ def render(
         '<!doctype html><html lang="en"><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width,initial-scale=1">'
         '<meta http-equiv="refresh" content="30"><title>Health · print-warden</title>'
-        f"<style>{CSS}{nav.CSS}</style></head><body><main>"
+        f"<style>{CSS}{nav.CSS}{PAGE_CSS}</style></head><body><main>"
         + nav.bar("health", token, inbox_count)
         + f'<h1>Health <span class="mute">{t:%H:%M} · <a href="{raw}">raw JSON</a></span></h1>'
         + (
