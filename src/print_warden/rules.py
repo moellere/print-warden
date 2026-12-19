@@ -8,6 +8,7 @@ from typing import Any
 
 from .config import Rules
 from .events import Event
+from .nudges import ago
 
 FAN_PREFIXES = ("fan", "heater_fan ", "controller_fan ", "fan_generic ")
 RUNOUT_PREFIXES = ("filament_switch_sensor ", "filament_motion_sensor ")
@@ -98,6 +99,11 @@ def min_temp(message: str) -> float | None:
     """The heater's min_temp from an ADC-out-of-range shutdown message."""
     m = _OUT_OF_RANGE.search(message.lower())
     return float(m[2]) if m else None
+
+
+def span(seconds: float) -> str:
+    """`45 s`, `3 min`, `34 h` or `5 d`."""
+    return f"{max(seconds, 0):.0f} s" if seconds < 90 else ago(seconds)
 
 
 def classify_shutdown(message: str) -> tuple[str, str]:
@@ -200,7 +206,7 @@ class RuleEngine:
                     self._ev(
                         "moonraker_unreachable",
                         "critical",
-                        f"Moonraker unreachable for {now - self.unreachable_since:.0f}s",
+                        f"Moonraker unreachable for {span(now - self.unreachable_since)}",
                     )
                 )
             return out
@@ -212,7 +218,7 @@ class RuleEngine:
                 self._ev(
                     "moonraker_reconnected",
                     "info",
-                    f"Moonraker back after {gap:.0f}s",
+                    f"Moonraker back after {span(gap)}",
                     alert=gap > 60,
                 )
             )

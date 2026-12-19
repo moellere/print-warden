@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+**Upgrade notes:** none.
+
+- **A Moonraker outage that does not recover alerts**: the connection loop reported a lost connection only at the
+  moment a live one dropped, so a printer that stayed unreachable never reached the one-minute critical alert; it
+  fired only if the link came back and dropped again (wyolax1, 12/17–12/19: 34 hours late). Every failed reconnect
+  now reports, so the alert goes out a minute into the outage. Outage lengths read "34 h", not "123294s".
+
 ## 0.26.1
 
 Since 0.26.0: a Health page that fits its window. **Upgrade notes:** none.
