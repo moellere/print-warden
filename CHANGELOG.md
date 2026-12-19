@@ -1,8 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.26.1
 
-**Upgrade notes:** none.
+Since 0.26.0: a Health page that fits its window. **Upgrade notes:** none.
 
 - **The Health page wraps its text**: long values (shutdown hints, "none set up", the update command, upgrade notes,
   Setup lines) stayed on one line and ran out of their cards, so the page scrolled sideways at any width. They now
