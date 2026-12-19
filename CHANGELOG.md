@@ -1,8 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.26.3
 
-**Upgrade notes:** none.
+Since 0.26.2: a Klipper disconnect reads as down, and one failed message no longer ends a watch. **Upgrade notes:** none.
 
 - **A Klipper disconnect reads as down**: Klipper sends no status update when it leaves Moonraker, so the warden kept
   the last "ready" it heard. A disconnected printer showed Klipper ready on the Health and status pages, was never
