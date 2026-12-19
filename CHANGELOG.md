@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+**Upgrade notes:** none.
+
+- **Arcs in the gcode are followed**: with arc fitting on in a printer's profile, the slicer writes curves as G2/G3
+  moves, which the preview, the first-layer footprint (the bed check) and the bed-fit check skipped. A curve was
+  missing from the preview, the first-layer footprint could read the part as missing, and an arc that bulged past the
+  bed edge passed the fit check. All three now follow the curve. The arc code is adapted from
+  [agripnt](https://github.com/agripnt)'s 3d-model-optimizer, and the README credits him.
+
 ## 0.27.0
 
 Since 0.26.3: Klipper config history, and a call for multi-material testers. **Upgrade notes:** no config changes are needed. The warden now reads each printer's `*.cfg` files through Moonraker

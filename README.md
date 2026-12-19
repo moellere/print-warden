@@ -619,6 +619,7 @@ src/print_warden/
   demo.py       `print-warden demo`: the warden against two simulated printers
   backup.py     `print-warden backup` / `restore`
   record.py     `print-warden record`: one real print, recorded for the simulator to replay
+  gcode_arcs.py G2/G3 arcs for the preview, the first-layer footprint and the bed-fit check
   digest.py     the weekly digest: the week's prints and what is due
   plan.py       the week's plan: each queued job's slot, from windows, quiet hours and the queue
   server.py     MCP tools + HTTP routes (/upload, /status, /stage, /obico/webhook, /ha/action, /files, /healthz)
@@ -632,3 +633,8 @@ uv run ruff check src tests && uv run ruff format --check src tests && uv run my
 ```
 
 CI runs the same four on every push and pull request.
+
+## Credits
+
+- [agripnt](https://github.com/agripnt): the G2/G3 arc handling the warden uses to read sliced
+  gcode is adapted from his 3d-model-optimizer.

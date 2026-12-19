@@ -4,16 +4,15 @@ its CLI asks GLFW for an OpenGL context numbered after GLFW's own library versio
 
 from __future__ import annotations
 
-import re
 from pathlib import Path
 
 from PIL import Image, ImageDraw
 
+from . import gcode_arcs
 from .checks import AXIS
 
 SIZE = 480
 MARGIN = 16
-_MOVE = re.compile(r"^G[01]\s", re.IGNORECASE)
 
 
 def segments(text: str) -> list[tuple[float, float, float, float, float]]:
@@ -37,8 +36,8 @@ def segments(text: str) -> list[tuple[float, float, float, float, float]]:
             for k, v in AXIS.findall(line):
                 if k.upper() == "E":
                     e = float(v)
-        elif _MOVE.match(line):
-            ax = {k.upper(): float(v) for k, v in AXIS.findall(line)}
+        elif gcode_arcs.MOVE.match(line):
+            ax = gcode_arcs.axes(line)
             nx, ny, z = ax.get("X", x), ax.get("Y", y), ax.get("Z", z)
             extrudes = False
             if "E" in ax:
@@ -53,7 +52,10 @@ def segments(text: str) -> list[tuple[float, float, float, float, float]]:
                 and nx is not None
                 and ny is not None
             ):
-                out.append((x, y, nx, ny, z))
+                px, py = x, y
+                for qx, qy in gcode_arcs.trace(line, x, y, ax):
+                    out.append((px, py, qx, qy, z))
+                    px, py = qx, qy
             x, y = nx, ny
     return out
 

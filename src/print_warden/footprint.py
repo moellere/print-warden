@@ -20,8 +20,8 @@ from dataclasses import dataclass
 
 from PIL import Image, ImageDraw, ImageFilter
 
+from . import gcode_arcs
 from .bedcheck import SIZE, diff_mask
-from .checks import AXIS
 
 Point = tuple[float, float]
 Homography = tuple[float, ...]
@@ -80,9 +80,9 @@ def first_layer(gcode: str, step_mm: float = 1.0, band_mm: float = 0.5) -> list[
             kind = raw[6:].strip().lower()
             continue
         line = raw.split(";", 1)[0].strip()
-        if not line.startswith(("G0", "G1")):
+        if not gcode_arcs.MOVE.match(line):
             continue
-        axes = {k.upper(): float(v) for k, v in AXIS.findall(line[2:])}
+        axes = gcode_arcs.axes(line)
         nx, ny, nz = axes.get("X", x), axes.get("Y", y), axes.get("Z", z)
         if (
             axes.get("E", 0) > 0
@@ -92,9 +92,12 @@ def first_layer(gcode: str, step_mm: float = 1.0, band_mm: float = 0.5) -> list[
             and nx is not None
             and ny is not None
             and nz is not None
-            and (nx, ny) != (x, y)
         ):
-            moves.append((x, y, nx, ny, nz))
+            px, py = x, y
+            for qx, qy in gcode_arcs.trace(line, x, y, axes):
+                if (qx, qy) != (px, py):
+                    moves.append((px, py, qx, qy, nz))
+                px, py = qx, qy
         x, y, z = nx, ny, nz
     if not moves:
         return []

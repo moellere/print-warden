@@ -10,6 +10,8 @@ import struct
 from pathlib import Path
 from typing import Any
 
+from . import gcode_arcs
+
 # (nozzle min, nozzle max, bed min, bed max) in °C. Bed 0 means unheated and is always allowed.
 MATERIAL_TEMPS: dict[str, tuple[int, int, int, int]] = {
     "PLA": (180, 235, 0, 75),
@@ -20,7 +22,6 @@ MATERIAL_TEMPS: dict[str, tuple[int, int, int, int]] = {
     "PLA-CF": (190, 240, 0, 75),
 }
 EDGE_TOLERANCE_MM = 1.0
-_MOVE = re.compile(r"^G[01]\s", re.IGNORECASE)
 # Orca writes small values without a leading zero ("E.62349", "E-.8").
 AXIS = re.compile(r"([XYZE])(-?(?:\d+(?:\.\d*)?|\.\d+))", re.IGNORECASE)
 _TEMP = re.compile(r"^(M10[49]|M1[49]0)\b.*?\bS(\d+(?:\.\d+)?)", re.IGNORECASE)
@@ -118,8 +119,8 @@ def gcode_facts(text: str) -> dict[str, Any]:
             t = float(m[2])
             if t > 0:
                 (nozzle if m[1].upper() in ("M104", "M109") else bed).append(t)
-        elif _MOVE.match(line):
-            axes = {k.upper(): float(v) for k, v in AXIS.findall(line)}
+        elif gcode_arcs.MOVE.match(line):
+            axes = gcode_arcs.axes(line)
             px, py = x, y
             x, y = axes.get("X", x), axes.get("Y", y)
             if "E" in axes:
@@ -127,12 +128,19 @@ def gcode_facts(text: str) -> dict[str, Any]:
                 if not relative_e:
                     e = axes["E"]
                 if de > 0 and x is not None and y is not None:
+                    # an arc bulges past its end points: every point along it counts
+                    path = (
+                        gcode_arcs.trace(line, px, py, axes)
+                        if px is not None and py is not None
+                        else [(x, y)]
+                    )
                     if in_start:
                         if px is not None and py is not None:
                             start.append((px, py))
-                        start.append((x, y))
+                        start += path
                     else:
-                        ext = _grow(ext, x, y)
+                        for qx, qy in path:
+                            ext = _grow(ext, qx, qy)
     return {
         "extents": tuple(ext) if ext else None,
         "start_points": start,
