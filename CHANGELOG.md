@@ -1,8 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.26.2
 
-**Upgrade notes:** none.
+Since 0.26.1: a Moonraker outage that does not recover alerts a minute in. **Upgrade notes:** none.
 
 - **A Moonraker outage that does not recover alerts**: the connection loop reported a lost connection only at the
   moment a live one dropped, so a printer that stayed unreachable never reached the one-minute critical alert; it
