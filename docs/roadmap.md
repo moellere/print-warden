@@ -873,6 +873,18 @@ like last week, or what changed just before a print started failing.
 
 Done when: an edit to a printer's `printer.cfg` shows as a diff after its next restart.
 
+## Phase 73 — Send a model over MCP ✅ (build)
+
+Claude could design a part but not hand it over: a file reached the warden only by `curl` to `/upload` or by URL, and
+a remote caller had only the URL.
+
+- ✅ `send_model(filename, content, encoding?, sha256?)`: SCAD or ASCII STL as text, binary STL or 3MF as base64,
+  gzip accepted. An incomplete file is refused and never replaces a stored one. It stores the file and nothing else.
+- ✅ The reply carries the sha256 and an STL's triangle count and size in mm.
+- ✅ The remote queue role has it: that role could already submit any model by URL.
+
+Done when: a part designed in a chat is staged on a printer without leaving the chat.
+
 ## Proposed, not scheduled
 
 - **A Bambu Lab backend**: a printer-link seam so a Bambu printer runs under the same start rules, bed check and

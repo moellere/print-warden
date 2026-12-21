@@ -284,6 +284,7 @@ person still decides. `footprint_check(job_id)` runs it on demand. Deterministic
 
 ```
 curl -F file=@part.stl http://nas.local:8710/upload           # or a .scad / .3mf
+send_model("part.scad", "cube([20, 20, 10]);")                # the same from an MCP client, no curl
 submit_job(printer="garagex4", model="part.stl", material="PETG", quality="standard", copies=1)
    -> checks the model fits, slices (tree supports, no brim), checks the gcode, uploads it to Moonraker as
       warden/<job>_<name>_<mat>.gcode and queues it; printer may be a location ("wyola")
@@ -360,6 +361,14 @@ loaded over it; `plate` picks one plate per job. Before slicing, every gcode set
 `post_process`) is replaced and embedded gcode dropped, so a downloaded project cannot run its own gcode; if one of
 those settings still reaches the output where the printer profile defines it, the job is blocked. With `copies` or
 `orient` a 3MF is sliced as geometry only.
+
+**Sending a model over MCP.** `send_model(filename, content)` stores a file that travels inside the call, so Claude
+or any other MCP client can hand over a part without reaching `/upload`. OpenSCAD source and ASCII STL go as text;
+a binary STL or a 3MF goes as base64 (`encoding="base64"`), optionally gzipped first. OpenSCAD source is by far the
+cheapest for a model to write. A file that arrives cut short is refused, `sha256` catches a changed character, and
+the reply gives an STL's triangle count and size in mm to check against the part that was meant. One call holds
+about 4 MB; use `/upload` above that. It only stores the file: `submit_job` and the start rules are unchanged.
+
 **Model pages.** `model` may also be a model page: `model_page(url)` shows its title, author, license and model
 files, and `submit_job(..., model=<page>, file="lid")` prints one of them (`file` is needed when there are several).
 The page, author and license stay on the job (`print_history`). Thingiverse goes through its API and needs an app
@@ -584,6 +593,7 @@ Phone buttons come back through HA's websocket event bus (`mobile_app_notificati
 ```
 src/print_warden/
   config.py     YAML -> dataclasses; secrets from env
+  inline_model.py  a model file sent inside an MCP call: decode, check it arrived whole
   moonraker.py  websocket subscriber (read) + upload/start (write, policy-gated)
   rules.py      telemetry rules -> events
   watcher.py    per-printer orchestration, snapshots, light, timelapse, job tracking

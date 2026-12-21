@@ -68,7 +68,7 @@ QUEUE_TOOLS = frozenset(
         "list_printers", "print_status", "get_events", "get_snapshot", "bed_status", "check_bed", "loaded_material",
         "list_spools", "batch_status", "list_saved_batches", "model_page", "queue", "model_history", "print_history",
         "printer_stats", "list_jobs", "job_status", "plan_week", "weekly_digest", "upkeep_status",
-        "submit_job", "submit_split", "submit_batch", "save_batch", "queue_saved_batch", "reprint", "request_start",
+        "send_model", "submit_job", "submit_split", "submit_batch", "save_batch", "queue_saved_batch", "reprint", "request_start",
         "offer_next",
     }
 )  # fmt: skip
