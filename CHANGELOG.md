@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+**Upgrade notes:** no config changes are needed. Small prints now need 10 g to spare on the spool to start. Low-spool
+alerts are on at 30 g; `upkeep: {low_spool_g: 0}` turns them off.
+
+- **Spool weights that are checked** (Phase 79): loading a new spool that was never weighed asks for a scale reading.
+  A new spool can be weighed without knowing its empty weight, and a short one is caught. Retiring a spool that still
+  had 50 g or more counted says so.
+- **Low-spool alert** (Phase 80): when a print has the loaded spool nearly empty by count, the phone gets one alert
+  with a Pause button. Filament tied to the spool never trips a runout switch.
+
 ## 0.30.1
 
 Since 0.30.0: a printer powered off at idle is no longer reported as down. **Upgrade notes:** none.

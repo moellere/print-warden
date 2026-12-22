@@ -168,6 +168,8 @@ class Upkeep:
     reorder_below_g: float = 200.0
     dry_after_days: dict[str, float] = field(default_factory=dict)
     weigh_every_days: float | None = None
+    low_spool_g: float = 30.0
+    """During a print, alert once when the loaded spool is down to this by count; 0 turns it off."""
     todo_entity: str | None = None
     dry_boxes: tuple[DryBox, ...] = ()
 
@@ -443,6 +445,7 @@ SCHEMA: dict[str, Any] = {
     "ntfy": {"url": None, "topic": None, "token_env": None, "only": None},
     "upkeep": {
         "reorder_below_g": None, "dry_after_days": ANY, "weigh_every_days": None, "todo_entity": None,
+        "low_spool_g": None,
         "dry_boxes": [{"name": None, "entity": None, "max_pct": None}],
     },
 }  # fmt: skip
@@ -610,6 +613,7 @@ def load(path: str | Path) -> Config:
             weigh_every_days=float(wd)
             if (wd := (raw.get("upkeep") or {}).get("weigh_every_days"))
             else None,
+            low_spool_g=float((raw.get("upkeep") or {}).get("low_spool_g", 30)),
             todo_entity=(raw.get("upkeep") or {}).get("todo_entity") or None,
             dry_boxes=tuple(
                 DryBox(str(b["name"]), str(b["entity"]), float(b.get("max_pct", 20)))

@@ -211,7 +211,8 @@ async def test_register_weigh_swap_retire(sm, clean_queues, monkeypatch):  # noq
     server.JOBS.transition(petg["id"], "staged")
     s = await server.swap_spool("testp", "S2", "Enoch in chat", outgoing_gross_g=900)
     assert s["outgoing"]["remaining_g"] == 710 and s["active_spool"]["code"] == "S2"
-    assert s["warnings"] == ["the queue has PETG jobs; this spool is PLA"]
+    assert s["warnings"][0] == "the queue has PETG jobs; this spool is PLA"
+    assert "S2's 1000 g is as entered, not weighed" in s["warnings"][1]
     assert (
         server.JOBS.kv_get("active_spool:testp") == "2"
         and sm.raw[2]["location"] == "testp"

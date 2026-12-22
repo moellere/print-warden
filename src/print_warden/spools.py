@@ -9,7 +9,9 @@
   diameter, or loads and purges done by hand.
 - **Swap** a printer's spool: the outgoing one optionally weighed, the incoming one made active, and checked against
   the printer's queue (material, enough grams) and drying.
-- **Retire** an empty spool (archived in Spoolman).
+- **Check** a new spool's weight when it is loaded: until a scale reading (or the operator) confirms it, the entered
+  net weight is only a claim, and every gram count starts from it.
+- **Retire** an empty spool (archived in Spoolman). One that still had `LEFTOVER_G` counted is flagged.
 - **Price** a spool: a print's filament cost is its grams times the spool's price over its weight, so a spool
   without a price (`unpriced`) leaves every print on it without a cost; the Health page and the digest name them.
 
@@ -24,6 +26,9 @@ from typing import Any
 
 DRIFT = 0.05
 MIN_USED_G = 50.0
+LEFTOVER_G = 50.0
+EMPTY_G = (80.0, 400.0)
+"""What an empty 1 kg-class spool plausibly weighs, cardboard to heavy plastic."""
 DENSITY = {
     "PLA": 1.24,
     "PETG": 1.27,
@@ -97,6 +102,51 @@ def drift(reference_g: float, counted_g: float, measured_g: float) -> dict[str, 
                 "density and diameter in Spoolman, or loads and purges done by hand"
             )
     return out
+
+
+def unused(raw: dict[str, Any]) -> bool:
+    """Nothing has been deducted from the spool yet, so its remaining weight is just the net weight as entered."""
+    net = raw.get("initial_weight") or (raw.get("filament") or {}).get("weight")
+    left = raw.get("remaining_weight")
+    if not net or left is None:
+        return False
+    return float(left) >= float(net) - 1
+
+
+def implied_empty(spool: str, gross_g: float, net_g: float) -> float:
+    """The empty spool's weight if a new spool really holds its net weight. A reading that leaves an implausible
+    empty weight is refused with what it means, since a short spool looks exactly like that."""
+    empty = gross_g - net_g
+    low, high = EMPTY_G
+    if low <= empty <= high:
+        return empty
+    head = f"Spoolman has no empty-spool weight for {spool}, and"
+    tail = "Weigh an empty spool of this kind and give its weight (empty_g)."
+    if empty < low:
+        raise ValueError(
+            f"{head} {gross_g:.0f} g with the spool is too light for {net_g:.0f} g of filament: about "
+            f"{low - empty:.0f} g or more is missing. {tail}"
+        )
+    raise ValueError(
+        f"{head} {gross_g:.0f} g is too heavy for {net_g:.0f} g of filament: check the net weight and the reading. {tail}"
+    )
+
+
+def short_flag(net_g: float, measured_g: float) -> str | None:
+    """A new spool that weighs less than its net weight by more than `DRIFT`."""
+    if measured_g >= net_g * (1 - DRIFT):
+        return None
+    return f"it holds {measured_g:.0f} g, not the {net_g:.0f} g entered: part used already, or short from the maker"
+
+
+def leftover_flag(spool: str, counted_g: float | None) -> str | None:
+    """An emptied spool that still had filament on the books: its start weight or the counting was wrong."""
+    if counted_g is None or counted_g < LEFTOVER_G:
+        return None
+    return (
+        f"{spool} still had {counted_g:.0f} g counted. If it is empty, it started lighter than entered, or filament "
+        "was used that the warden did not count (prints started outside it, loads and purges by hand)"
+    )
 
 
 def swap_checks(

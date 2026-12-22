@@ -196,6 +196,12 @@ async def heaters_off(base_url: str) -> None:
     await gcode_script(base_url, "TURN_OFF_HEATERS", timeout=30)
 
 
+async def pause_print(base_url: str) -> None:
+    """Pause the running print. Only called for an operator's Pause tap on a notification bound to that job."""
+    async with httpx.AsyncClient(timeout=30) as c:
+        (await c.post(f"{base_url}/printer/print/pause")).raise_for_status()
+
+
 async def resume_print(base_url: str) -> None:
     """Resume a paused print. Only called for an operator's Resume tap on a notification bound to that job."""
     async with httpx.AsyncClient(timeout=30) as c:

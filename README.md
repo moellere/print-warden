@@ -131,12 +131,18 @@ answers in chat. Every number comes from rows the warden already keeps; fault te
 - `weigh_spool(spool, gross_g, weighed_by)`: remaining = the scale reading − the empty spool's weight (the spool's,
   else the filament's, else the vendor's; `empty_g` sets it), written to Spoolman. The warden's counted use since the
   last weigh-in (or the full spool) is compared with the scale's; over 5 % apart, with at least 50 g used, it flags a
-  wrong density or diameter, or loads and purges done by hand.
+  wrong density or diameter, or loads and purges done by hand. A new spool needs no empty weight: it is worked out
+  from the net weight, and a reading too light for that is refused as a short spool.
 - `swap_spool(printer, spool, swapped_by, outgoing_gross_g)`: weighs the outgoing spool when given, makes the new one
   active (and its Spoolman location the printer), says whether it suits the queue (material, grams) and whether it
-  is due for drying, and offers the queue again.
+  is due for drying, and offers the queue again. A new spool that was never weighed also gets a phone prompt: reply
+  with the scale reading, or tap **Full, as labelled**.
 - `price_spool(spool, price, priced_by)`: what the spool cost, so its prints get a filament cost.
-- `retire_spool(spool, retired_by)`: archives an empty spool and unloads it.
+- `retire_spool(spool, retired_by)`: archives an empty spool and unloads it, and flags one that still had 50 g or more
+  counted. Only prints the warden started come off a spool; ones started from Mainsail do not.
+- `upkeep.low_spool_g` (default 30, 0 = off): once a print has the loaded spool down to that by count, one phone alert
+  with **Pause print**, not in quiet hours. A runout switch cannot see the end of a spool whose filament is tied to it.
+  A print also needs 10 % or 10 g to spare, whichever is more, to start.
 - `upkeep.weigh_every_days`: a loaded spool not weighed (or opened) that long gets a phone prompt; type the scale
   reading into its reply.
 - A printer's `spool_scale_entity` (a load cell under the spool holder, e.g. HX711 + ESPHome, reading grams with the

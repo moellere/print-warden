@@ -45,6 +45,7 @@ FINAL_KINDS = ("print_complete", "print_cancelled", "print_error")
 COOL_SCALE = 1.0
 """Scales the cooling grace; the demo runs it faster."""
 PAUSE_POLL_S = 30.0
+SPOOL_POLL_S = 60.0
 MAINS_READ_S = 5.0
 BED_SETTLE_S = 30.0
 
@@ -136,6 +137,7 @@ class PrinterWatcher:
         )
         self._metering: str | None = None
         self._pause_watch: str | None = None
+        self._spool_at = 0.0
 
     async def run(self) -> None:
         await self.mr.run()
@@ -157,6 +159,74 @@ class PrinterWatcher:
         if signal == "snapshot":
             await self.reconcile_jobs()
         self._watch_pause()
+        self._watch_spool()
+
+    def _watch_spool(self) -> None:
+        """While printing, look at what is left on the spool once a minute."""
+        if (
+            self.spoolman
+            and self.jobs
+            and self.ha
+            and self.cfg.upkeep.low_spool_g > 0
+            and self.mr.state.get("print_stats", {}).get("state") == "printing"
+            and time.time() - self._spool_at >= SPOOL_POLL_S
+        ):
+            self._spool_at = time.time()
+            self._spawn(self._spool_low())
+
+    async def _spool_low(self) -> None:
+        """One alert per print, with a Pause button, once the loaded spool is down to `upkeep.low_spool_g` by count.
+        A runout sensor cannot see the end of a spool whose filament is tied to it: the filament stops moving but
+        never leaves the sensor. Held through quiet hours."""
+        assert self.spoolman and self.jobs and self.ha
+        job = self.jobs.find_active(self.p.name)
+        ps = self.mr.state.get("print_stats", {})
+        if (
+            not job
+            or not job.get("spool_id")
+            or ps.get("filename") != job["remote_name"]
+        ):
+            return
+        sid, key = int(job["spool_id"]), f"spool_low:{job['id']}"
+        # another spool was put on during the print: what is left on it is not known from this job
+        if self.jobs.kv_get(f"active_spool:{self.p.name}") != str(sid):
+            return
+        if self.jobs.kv_get(key) or await self.quiet():
+            return
+        used = used_grams(job, float(ps.get("filament_used") or 0))
+        try:
+            spool = await self.spoolman.spool(sid)
+        except (httpx.HTTPError, KeyError, ValueError) as e:
+            log.warning("%s spool %s: %s", self.p.name, sid, e)
+            return
+        # Spoolman is only told at the end of a print, so this print's use is still to come off
+        if used is None or spool.get("remaining_g") is None:
+            return
+        left = max(0.0, float(spool["remaining_g"]) - used)
+        if left > self.cfg.upkeep.low_spool_g:
+            return
+        need = max(0.0, float(job["filament_g"]) - used)
+        self.jobs.kv_set(key, str(time.time()))
+        msg = (
+            f"About {left:.0f} g left on {spool['code']} by count; {job['name']} needs {need:.0f} g more. If the end is "
+            "tied to the spool, the runout sensor will not notice."
+        )
+        self.store.add(
+            Event(
+                self.p.name,
+                "spool_low",
+                "warning",
+                msg,
+                {"spool_id": sid, "left_g": round(left, 1), "need_g": round(need, 1)},
+                alert=False,
+            )
+        )
+        await self.ha.notify_actionable(
+            f"{self.p.name}: spool nearly empty",
+            msg,
+            [(f"PRINT_WARDEN_PAUSE_{job['id']}", "Pause print")],
+            tag=f"print_warden_spool_{job['id']}",
+        )
 
     async def _mains_off(self) -> bool:
         """The power device reads off. A failed read counts as on, so a real fault still alerts."""
@@ -1053,6 +1123,25 @@ class PrinterWatcher:
             ],
             image=image,
             tag=f"print_warden_fl_{job['id']}",
+        )
+
+    async def paused_by_tap(self, job: dict[str, Any], who: str) -> None:
+        """After an operator's Pause: the way back, and when the print cancels itself."""
+        if not self.ha:
+            return
+        await self.ha.notify_actionable(
+            f"{self.p.name} is paused",
+            f"{job['name']}: paused ({who})."
+            + (
+                f" It cancels itself at {at}, heaters off, unless resumed."
+                if (at := self._cancel_at())
+                else ""
+            ),
+            [
+                (f"PRINT_WARDEN_RESUME_{job['id']}", "Resume"),
+                (f"PRINT_WARDEN_CANCEL_{job['id']}", "Cancel print"),
+            ],
+            tag=f"print_warden_pause_{job['id']}",
         )
 
     async def _pause_prompt(self, ev: Event) -> None:
