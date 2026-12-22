@@ -1,8 +1,9 @@
 # Changelog
 
-## Unreleased
+## 0.30.0
 
-**Upgrade notes:** no config changes are needed. Finish times get longer by each printer's usual prep, so a job near
+Since 0.29.1: a failed Klipper restart is reported and can be retried, finish times include prep, and the config history
+skips files that macros rewrite. **Upgrade notes:** no config changes are needed. Finish times get longer by each printer's usual prep, so a job near
 the edge of a `finish_window` may now wait. `saved_variables.cfg` leaves the config history; `config_ignore: []` on a
 printer keeps it.
 
