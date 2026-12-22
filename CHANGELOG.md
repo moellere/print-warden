@@ -1,8 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.29.1
 
-**Upgrade notes:** none.
+Since 0.29.0: links on the warden's pages are readable in dark mode. **Upgrade notes:** none.
 
 - **Links are readable in dark mode**: "timelapse" and "model page" on History, and the plain links on the Health,
   Sign-off and Add a print pages, used the browser's dark blue on a dark background.
