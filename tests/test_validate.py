@@ -1,3 +1,4 @@
+import base64
 import os
 import re
 import time
@@ -272,6 +273,16 @@ async def test_mcp_warden_against_the_real_server():
             ] == "testp"
             await w.upload(validate.CUBE, calibration.tower_stl(1, 20.0))
             assert (server.UPLOADS / validate.CUBE).exists()
+            cube = calibration.tower_stl(1, 20.0)
+            sent = await w.call(
+                "send_model",
+                filename="sent.stl",
+                content=base64.b64encode(cube).decode(),
+                encoding="base64",
+            )
+            assert sent["size_mm"] and not sent["replaced"]
+            assert (server.UPLOADS / "sent.stl").read_bytes() == cube
+            (server.UPLOADS / "sent.stl").unlink()
             assert (await w.get("/healthz", auth=False)).json()["printers"]["testp"]
             assert (await w.get("/status", auth=False)).status_code == 401
             assert (await w.get("/status")).status_code == 200

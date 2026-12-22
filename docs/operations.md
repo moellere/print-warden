@@ -67,12 +67,12 @@ What a remote caller gets:
 | Role | Tools |
 |---|---|
 | operator | all of them |
-| queue | the read tools, `submit_job`, `submit_split`, `submit_batch`, `save_batch`, `queue_saved_batch`, `reprint`, `request_start`, `offer_next` |
+| queue | the read tools, `send_model`, `submit_job`, `submit_split`, `submit_batch`, `save_batch`, `queue_saved_batch`, `reprint`, `request_start`, `offer_next` |
 
 A queue-role caller can ask for a start (`request_start` puts the Start button on the operator's phone) but cannot
 start one, waive blockers, clear the bed or edit spools. Each remote tool call is logged with the account's name.
-An account in neither group is refused with 403. Remote callers cannot upload a file; they print from a model page
-or a URL.
+An account in neither group is refused with 403. `/upload` is not served remotely: a remote caller sends a
+file with `send_model` (about 4 MB per call), or prints from a model page or a URL.
 
 ### The pages on the public hostname (optional)
 

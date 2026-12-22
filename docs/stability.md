@@ -95,6 +95,7 @@ Names and argument names; `?` marks an optional argument. Result fields are only
 | `retire_spool` | `spool`, `retired_by` |
 | `save_batch` | `name`, `where`, `items` |
 | `send_alert` | `printer`, `message`, `severity?` |
+| `send_model` | `filename`, `content`, `encoding?`, `sha256?` |
 | `set_active_spool` | `printer`, `spool_id` |
 | `skip_job` | `job_id`, `reason?` |
 | `start_print` | `job_id`, `authorized_by` |

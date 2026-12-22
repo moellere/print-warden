@@ -45,6 +45,7 @@ from . import (
     healthpage,
     historypage,
     inbox,
+    inline_model,
     intake,
     moonraker,
     mqtt_entities,
@@ -599,6 +600,38 @@ async def loaded_material(printer: str) -> dict[str, Any]:
 
 
 @mcp.tool()
+async def send_model(
+    filename: str, content: str, encoding: str = "text", sha256: str | None = None
+) -> dict[str, Any]:
+    """Store a model file sent in this call, so submit_job can print it by name. Nothing is sliced or started.
+    `filename` ends in .scad, .stl or .3mf. `encoding` is "text" for OpenSCAD source or an ASCII STL, "base64" for a
+    binary STL or a 3MF; gzip the file before the base64 to make it several times smaller (it is unpacked here).
+    Prefer OpenSCAD source when you designed the part: it is the shortest, and the warden renders it. If you cannot
+    run code, do not write base64 yourself; send text. `sha256` (of the file before gzip and base64) proves nothing
+    changed on the way; pass it whenever you can compute it. One request holds about 4 MB: POST anything larger to
+    /upload, or give submit_job a URL.
+    An incomplete file is refused. Returns `model` (the name for submit_job), bytes, sha256, `replaced` (a different
+    file had this name) and, for an STL, `triangles` and `size_mm`: check those against the part you meant."""
+    name = _model_name(filename)
+
+    def store() -> dict[str, Any]:
+        data = inline_model.decode(content, encoding, MAX_MODEL_BYTES)
+        facts = inline_model.inspect(Path(name).suffix.lower(), data, sha256)
+        UPLOADS.mkdir(parents=True, exist_ok=True)
+        dst = UPLOADS / name
+        replaced = dst.exists() and dst.read_bytes() != data
+        tmp = UPLOADS / f".{uuid.uuid4().hex}.part"
+        try:
+            tmp.write_bytes(data)
+            tmp.replace(dst)
+        finally:
+            tmp.unlink(missing_ok=True)
+        return {"model": name, **facts, "replaced": replaced}
+
+    return await asyncio.to_thread(store)
+
+
+@mcp.tool()
 async def submit_job(
     printer: str,
     model: str,
@@ -615,8 +648,8 @@ async def submit_job(
     file: str | None = None,
 ) -> dict[str, Any]:
     """Slice a model and stage the gcode on a printer (not started). `printer` is a printer name or a location
-    ("covington", "wyola"): the warden routes to the printer there with the right material loaded. `model` is a file name previously
-    POSTed to /upload (STL, SCAD or 3MF), an http(s) URL of one, or a model page (Thingiverse, Printables, or any page
+    ("covington", "wyola"): the warden routes to the printer there with the right material loaded. `model` is a file name sent with
+    send_model or POSTed to /upload (STL, SCAD or 3MF), an http(s) URL of one, or a model page (Thingiverse, Printables, or any page
     linking model files; see model_page): with several files on the page, `file` names the one to print, and the
     page's title, author and license are kept on the job. A 3MF project is sliced whole (modifiers, negative parts,
     per-object settings) with this printer's settings loaded over it and every gcode setting of the project stripped;
@@ -2659,7 +2692,7 @@ async def _resolve_model(
     p = UPLOADS / _model_name(model)
     if not p.exists():
         raise FileNotFoundError(
-            f"{model} not found; POST it to {CFG.public_url}/upload first"
+            f"{model} not found; send it with send_model or POST it to {CFG.public_url}/upload first"
         )
     return p, None
 

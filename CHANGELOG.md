@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+**Upgrade notes:** no config changes are needed. Reconnect MCP clients that cache the tool list. With `server.oauth`,
+the queue role can now send model files (`send_model`); it could already submit them by URL.
+
+- **Send a model over MCP** (Phase 73): `send_model` takes a file inside the call, so Claude or another MCP client can
+  hand over a part it designed without `curl`. OpenSCAD source and ASCII STL go as text, binary STL and 3MF as
+  base64, optionally gzipped. Incomplete files are refused, and the reply gives an STL's size and triangle count.
+
 ## 0.27.1
 
 Since 0.27.0: G2/G3 arcs in the gcode are followed. **Upgrade notes:** none.
