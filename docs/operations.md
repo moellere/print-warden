@@ -71,7 +71,7 @@ What a remote caller gets:
 
 A queue-role caller can ask for a start (`request_start` puts the Start button on the operator's phone) but cannot
 start one, waive blockers, clear the bed or edit spools. Each remote tool call is logged with the account's name.
-An account in neither group is refused with 403. `/upload` is not served remotely: a remote caller sends a
+An account in neither group is refused with 403. `/upload` and the links from `request_upload` are not served remotely: a remote caller sends a
 file with `send_model` (about 4 MB per call), or prints from a model page or a URL.
 
 ### The pages on the public hostname (optional)

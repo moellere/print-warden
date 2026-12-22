@@ -1,5 +1,5 @@
 """ASGI app: MCP (Streamable HTTP at /mcp), Obico webhook receiver, snapshot files, health.
-With PRINT_WARDEN_TOKEN set, every route except /healthz, /files and the two secret-checked webhooks needs it."""
+With PRINT_WARDEN_TOKEN set, every route except /healthz, /files, one-time upload links and the two secret-checked webhooks needs it."""
 
 from __future__ import annotations
 
@@ -11,6 +11,8 @@ import hmac
 import json
 import logging
 import os
+import secrets
+import shlex
 import shutil
 import time
 import uuid
@@ -608,27 +610,66 @@ async def send_model(
     binary STL or a 3MF; gzip the file before the base64 to make it several times smaller (it is unpacked here).
     Prefer OpenSCAD source when you designed the part: it is the shortest, and the warden renders it. If you cannot
     run code, do not write base64 yourself; send text. `sha256` (of the file before gzip and base64) proves nothing
-    changed on the way; pass it whenever you can compute it. One request holds about 4 MB: POST anything larger to
-    /upload, or give submit_job a URL.
+    changed on the way; pass it whenever you can compute it. One request holds about 4 MB. If you can run commands on
+    the warden's network, request_upload is better for a binary STL, a 3MF or a large file.
     An incomplete file is refused. Returns `model` (the name for submit_job), bytes, sha256, `replaced` (a different
     file had this name) and, for an STL, `triangles` and `size_mm`: check those against the part you meant."""
     name = _model_name(filename)
+    data = await asyncio.to_thread(
+        inline_model.decode, content, encoding, MAX_MODEL_BYTES
+    )
+    return await asyncio.to_thread(_store_model, name, data, sha256)
 
-    def store() -> dict[str, Any]:
-        data = inline_model.decode(content, encoding, MAX_MODEL_BYTES)
-        facts = inline_model.inspect(Path(name).suffix.lower(), data, sha256)
-        UPLOADS.mkdir(parents=True, exist_ok=True)
-        dst = UPLOADS / name
-        replaced = dst.exists() and dst.read_bytes() != data
-        tmp = UPLOADS / f".{uuid.uuid4().hex}.part"
-        try:
-            tmp.write_bytes(data)
-            tmp.replace(dst)
-        finally:
-            tmp.unlink(missing_ok=True)
-        return {"model": name, **facts, "replaced": replaced}
 
-    return await asyncio.to_thread(store)
+def _store_model(name: str, data: bytes, sha256: str | None) -> dict[str, Any]:
+    """Check a sent model and put it in the uploads; a refused one (ValueError) replaces nothing."""
+    facts = inline_model.inspect(Path(name).suffix.lower(), data, sha256)
+    UPLOADS.mkdir(parents=True, exist_ok=True)
+    dst = UPLOADS / name
+    replaced = dst.exists() and dst.read_bytes() != data
+    tmp = UPLOADS / f".{uuid.uuid4().hex}.part"
+    try:
+        tmp.write_bytes(data)
+        tmp.replace(dst)
+    finally:
+        tmp.unlink(missing_ok=True)
+    return {"model": name, **facts, "replaced": replaced}
+
+
+@dataclasses.dataclass(frozen=True)
+class UploadLink:
+    name: str
+    sha256: str | None
+    expires: float
+
+
+# Open upload links by their random part. In memory: a restart closes them, and the caller asks for another.
+UPLOAD_LINKS: dict[str, UploadLink] = {}
+UPLOAD_LINK_S = 600
+
+
+@mcp.tool()
+async def request_upload(filename: str, sha256: str | None = None) -> dict[str, Any]:
+    """A one-time link to upload one model file, for a caller that can run a command on the warden's network. The
+    file does not pass through the conversation, so use this instead of send_model for a binary STL, a 3MF or
+    anything large (up to 100 MB). Run the returned `curl` command where the file is; it needs no token. The link
+    takes only `filename` (.stl, .scad or .3mf), works once and lasts 10 minutes; a refused upload can be retried on
+    it. `sha256` of the file, when given, must match. The upload's reply has `model` (the name for submit_job),
+    bytes, sha256, `replaced` and, for an STL, `triangles` and `size_mm`. If the warden cannot be reached from where
+    you run commands, use send_model. Nothing is sliced or started."""
+    name = _model_name(filename)
+    now = time.time()
+    for k in [k for k, v in UPLOAD_LINKS.items() if v.expires < now]:
+        del UPLOAD_LINKS[k]
+    key = secrets.token_urlsafe(24)
+    UPLOAD_LINKS[key] = UploadLink(name, sha256, now + UPLOAD_LINK_S)
+    url = f"{CFG.public_url}/upload/{key}"
+    return {
+        "model": name,
+        "url": url,
+        "curl": f"curl -sS -T {shlex.quote(name)} {shlex.quote(url)}",
+        "expires_in_s": UPLOAD_LINK_S,
+    }
 
 
 @mcp.tool()
@@ -649,7 +690,7 @@ async def submit_job(
 ) -> dict[str, Any]:
     """Slice a model and stage the gcode on a printer (not started). `printer` is a printer name or a location
     ("covington", "wyola"): the warden routes to the printer there with the right material loaded. `model` is a file name sent with
-    send_model or POSTed to /upload (STL, SCAD or 3MF), an http(s) URL of one, or a model page (Thingiverse, Printables, or any page
+    send_model, request_upload or POSTed to /upload (STL, SCAD or 3MF), an http(s) URL of one, or a model page (Thingiverse, Printables, or any page
     linking model files; see model_page): with several files on the page, `file` names the one to print, and the
     page's title, author and license are kept on the job. A 3MF project is sliced whole (modifiers, negative parts,
     per-object settings) with this printer's settings loaded over it and every gcode setting of the project stripped;
@@ -2717,6 +2758,46 @@ async def upload(request: Request) -> JSONResponse:
     UPLOADS.mkdir(parents=True, exist_ok=True)
     (UPLOADS / name).write_bytes(data)
     return JSONResponse({"ok": True, "model": name})
+
+
+async def upload_link(request: Request) -> JSONResponse:
+    """PUT one file to a link from request_upload. The link is taken while the upload runs, so two cannot race, and
+    put back when the file did not arrive whole or was refused."""
+    key = request.path_params["key"]
+    link = UPLOAD_LINKS.pop(key, None)
+    if link is None or link.expires < time.time():
+        return JSONResponse(
+            {"error": "this upload link is unknown, used or expired"}, status_code=404
+        )
+    stored = False
+    try:
+        if request.headers.get("content-type", "").startswith("multipart/"):
+            return JSONResponse(
+                {"error": "send the file itself as the body (curl -T), not a form"},
+                status_code=415,
+            )
+        length = request.headers.get("content-length") or "0"
+        too_large = not length.isdigit() or int(length) > MAX_MODEL_BYTES
+        buf = bytearray()
+        if not too_large:
+            async for chunk in request.stream():
+                buf += chunk
+                if too_large := len(buf) > MAX_MODEL_BYTES:
+                    break
+        if too_large:
+            return JSONResponse({"error": "file too large"}, status_code=413)
+        try:
+            facts = await asyncio.to_thread(
+                _store_model, link.name, bytes(buf), link.sha256
+            )
+        except ValueError as e:
+            return JSONResponse({"error": str(e)}, status_code=400)
+        stored = True
+        log.info("%s uploaded through a one-time link", link.name)
+        return JSONResponse({"ok": True, **facts})
+    finally:
+        if not stored:
+            UPLOAD_LINKS[key] = link
 
 
 def _secret_ok(request: Request, secret: str | None) -> bool:
@@ -4817,7 +4898,8 @@ class TokenAuth:
         )
 
     def _open(self, path: str) -> bool:
-        return path in self.OPEN or path.startswith("/files/")
+        # An upload link carries its own one-time secret; /upload itself keeps needing the token.
+        return path in self.OPEN or path.startswith(("/files/", "/upload/"))
 
 
 @contextlib.asynccontextmanager
@@ -4890,6 +4972,7 @@ app = Starlette(
         Route("/stage/discard", stage_discard, methods=["POST"]),
         Route("/obico/webhook", obico_webhook, methods=["POST"]),
         Route("/upload", upload, methods=["POST"]),
+        Route("/upload/{key}", upload_link, methods=["PUT"]),
         Route("/ha/action", ha_action, methods=["POST"]),
         *(
             Mount(f"/files/{d}", app=StaticFiles(directory=str(CFG.storage_dir / d)))

@@ -118,7 +118,8 @@ def test_metadata_names_the_resource_and_the_issuer(client, path):
 
 
 @pytest.mark.parametrize(
-    "path", ["/status", "/upload", "/stage", "/files/jobs/x.gcode", "/healthz"]
+    "path",
+    ["/status", "/upload", "/upload/abc", "/stage", "/files/jobs/x.gcode", "/healthz"],
 )
 def test_remote_reaches_nothing_but_mcp(client, path):
     assert (
@@ -189,6 +190,7 @@ async def test_queue_tools_exist_and_leave_out_the_operator_only_ones():
     names = {t.name for t in await server.mcp.list_tools()}
     assert remote.QUEUE_TOOLS <= names
     assert not remote.QUEUE_TOOLS & {
+        "request_upload",
         "start_print",
         "waive_blockers",
         "mark_bed_clear",
