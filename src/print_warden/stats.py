@@ -15,6 +15,8 @@ FINISHED = ("done", "failed")
 CORRECTION_MIN_SAMPLES = 3
 CORRECTION_WINDOW = 20
 CORRECTION_CLAMP = (0.5, 2.0)
+PREP_MAX_S = 3600.0
+"""More than this between start and finish that was not printing is a pause or an outage, not prep."""
 
 
 def _ratio(job: dict[str, Any]) -> float | None:
@@ -55,6 +57,28 @@ def correction(jobs: list[dict[str, Any]], printer: str) -> float:
         return 1.0
     lo, hi = CORRECTION_CLAMP
     return round(min(hi, max(lo, statistics.median(rs))), 3)
+
+
+def prep_s(jobs: list[dict[str, Any]], printer: str) -> float:
+    """What this printer spends on a print besides printing (heating, homing, probing, purging): the median of its
+    recent completed prints' start-to-finish time less their print time; 0 until there are enough of them."""
+    gaps = []
+    for j in reversed(jobs):
+        if j["printer"] != printer or j.get("state") != "done":
+            continue
+        began, ended, printed = (
+            j.get("started_at"),
+            j.get("finished_at"),
+            j.get("print_duration_s"),
+        )
+        if began and ended and printed:
+            gap = float(ended) - float(began) - float(printed)
+            if 0 <= gap <= PREP_MAX_S:
+                gaps.append(gap)
+    gaps = gaps[:CORRECTION_WINDOW]
+    return (
+        round(statistics.median(gaps)) if len(gaps) >= CORRECTION_MIN_SAMPLES else 0.0
+    )
 
 
 def failure_causes(jobs: list[dict[str, Any]]) -> dict[str, dict[str, int]]:

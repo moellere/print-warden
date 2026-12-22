@@ -105,3 +105,44 @@ async def test_old_versions_are_pruned(tmp_path):
         store.add("p", "printer.cfg", float(i), float(i), f"v{i}")
     h = store.history("p", "printer.cfg", limit=500)
     assert len(h) == config_history.KEEP and h[0]["at"] == config_history.KEEP + 4
+
+
+async def test_ignored_files_are_left_out_of_the_history(tmp_path, mr):
+    store = ConfigStore(tmp_path / "c.db")
+    skip = ("saved_variables.cfg",)
+    mr.files = {
+        "printer.cfg": (1.0, PRINTER),
+        "saved_variables.cfg": (1.0, "[Variables]\nhtemp = 228.38\n"),
+    }
+    # recorded before it was ignored
+    await config_history.capture(store, "p", "http://m", now=100)
+    mr.files["saved_variables.cfg"] = (2.0, "[Variables]\nhtemp = 229.26\n")
+    await config_history.capture(store, "p", "http://m", now=200)
+    assert store.changes_since("p", 150) == ["saved_variables.cfg"]
+    # ignored from now on: not read, not reported as removed, not a suspect
+    mr.files["saved_variables.cfg"] = (3.0, "[Variables]\nhtemp = 230\n")
+    mr.downloads.clear()
+    assert await config_history.capture(
+        store, "p", "http://m", now=300, ignore=skip
+    ) == (False, [])
+    assert mr.downloads == []
+    assert store.changes_since("p", 150, skip) == []
+    assert store.last_change("p", skip) is None
+    assert [v["path"] for v in store.history("p", ignore=skip)] == ["printer.cfg"]
+    # what was recorded is still there when asked for by name
+    assert len(store.history("p", "saved_variables.cfg", ignore=skip)) == 2
+
+
+def test_ignore_matches_the_file_name_or_the_path():
+    assert config_history.ignored("macros/saved_variables.cfg", ("saved_*.cfg",))
+    assert config_history.ignored("plr/state.cfg", ("plr/*",))
+    assert not config_history.ignored("printer.cfg", ("saved_*.cfg", "plr/*"))
+
+
+def test_config_ignore_setting():
+    from print_warden import config
+
+    assert config._config_ignore("p", None) == ("saved_variables.cfg",)
+    assert config._config_ignore("p", []) == ()
+    with pytest.raises(ValueError, match="list of file names"):
+        config._config_ignore("p", "plr.cfg")

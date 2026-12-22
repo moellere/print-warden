@@ -80,6 +80,18 @@ class SlicerConfig:
     )
 
 
+CONFIG_IGNORE = ("saved_variables.cfg",)
+"""Klipper's [save_variables] file: macros rewrite it during prints, so its changes are not edits."""
+
+
+def _config_ignore(printer: str, v: Any) -> tuple[str, ...]:
+    if v is None:
+        return CONFIG_IGNORE
+    if not isinstance(v, list) or not all(isinstance(x, str) for x in v):
+        raise ValueError(f"{printer}: config_ignore must be a list of file names")
+    return tuple(v)
+
+
 @dataclass(frozen=True)
 class Printer:
     name: str
@@ -106,6 +118,8 @@ class Printer:
     idle_w: float | None = None
     """Draw while heating and waiting (start to finish, outside the print time) for the same estimate."""
     spool_scale_entity: str | None = None
+    config_ignore: tuple[str, ...] = CONFIG_IGNORE
+    """`*.cfg` files the config history leaves out (globs, on the path or the file name)."""
     room_sensor: str | None = None
     """A Home Assistant temperature sensor in the printer's room: cold-room shutdowns quote it, and a warm room
     offers the restart."""
@@ -389,7 +403,7 @@ _PRINTER = {
     "slicer": {"machine": None, "processes": ANY, "filaments": ANY},
     "auto_start": None, "auto_start_hours": None, "finish_window": None, "power_device": None,
     "track_spool_usage": None, "purge_zone": None, "power_entity": None, "spool_scale_entity": None,
-    "print_w": None, "idle_w": None, "room_sensor": None,
+    "print_w": None, "idle_w": None, "room_sensor": None, "config_ignore": None,
     "bed_check": {"camera": None, "region": None, "threshold": None, "min_agreements": None, "pose": _POSE,
                   "rehome_y": None},
     "maintenance": {ANY: {"every_hours": None, "every_days": None}},
@@ -502,6 +516,7 @@ def load(path: str | Path) -> Config:
             idle_w=_watts(name, "idle_w", p.get("idle_w")),
             spool_scale_entity=p.get("spool_scale_entity") or None,
             room_sensor=p.get("room_sensor") or None,
+            config_ignore=_config_ignore(name, p.get("config_ignore")),
             maintenance=parse_maintenance(p.get("maintenance")),
         )
     ha = None

@@ -131,6 +131,14 @@ def watched_object(name: str) -> bool:
     )
 
 
+def restart_helps(klippy: str | None, message: str | None) -> bool:
+    """Whether a FIRMWARE_RESTART is what Klipper is waiting for: it is shut down, or in the `error` state with a
+    message that asks for one (an MCU still shut down after a restart). A config error asks for an edit instead."""
+    return klippy == "shutdown" or (
+        klippy == "error" and "FIRMWARE_RESTART" in (message or "")
+    )
+
+
 Z_RESTART_MM = 2.0
 """A Z this far below the highest seen is not a Z-hop: the start macro has ended and the layer count restarts."""
 Z_SETTLE_S = 1.5

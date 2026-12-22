@@ -5,11 +5,13 @@ text when the content changed (or marks it gone when it left the listing). The f
 baseline; later ones report what changed. Read-only on the printer: only `/server/files` GETs.
 
 Tracked: `*.cfg` anywhere under the config root, except Klipper's SAVE_CONFIG backups (`printer-YYYYMMDD_HHMMSS.cfg`)
-and hidden paths. `moonraker.conf` and other non-`.cfg` files are left alone."""
+and hidden paths, and except a printer's `config_ignore` globs (Klipper's `saved_variables.cfg` by default, which
+macros rewrite during prints). Versions recorded before a file was ignored stay, readable by path. `moonraker.conf` and other non-`.cfg` files are left alone."""
 
 from __future__ import annotations
 
 import difflib
+import fnmatch
 import hashlib
 import re
 import sqlite3
@@ -26,6 +28,14 @@ MAX_BYTES = 512 * 1024
 DIFF_MAX_LINES = 400
 
 _BACKUP = re.compile(r"-\d{8}_\d{6}\.cfg$")
+
+
+def ignored(path: str, ignore: tuple[str, ...]) -> bool:
+    """Whether a glob in `ignore` matches the path or its file name."""
+    name = path.rsplit("/", 1)[-1]
+    return any(
+        fnmatch.fnmatchcase(path, g) or fnmatch.fnmatchcase(name, g) for g in ignore
+    )
 
 
 def tracked(path: str) -> bool:
@@ -182,14 +192,22 @@ class ConfigStore:
         self._db.commit()
 
     def history(
-        self, printer: str, path: str | None = None, limit: int = 20
+        self,
+        printer: str,
+        path: str | None = None,
+        limit: int = 20,
+        ignore: tuple[str, ...] = (),
     ) -> list[dict[str, Any]]:
-        """Versions newest first, each with what it changed from the one before."""
+        """Versions newest first, each with what it changed from the one before. `ignore` leaves out files, unless
+        `path` asks for one."""
         q = "select id, path, ts, content, gone from versions where printer=?"
         args: list[Any] = [printer]
         if path:
             q += " and path=?"
             args.append(path)
+        elif skip := [p for p in self.latest(printer) if ignored(p, ignore)]:
+            q += f" and path not in ({','.join('?' * len(skip))})"
+            args += skip
         q += " order by id desc limit ?"
         args.append(limit)
         first = self._db.execute(
@@ -220,17 +238,21 @@ class ConfigStore:
             )
         return out
 
-    def last_change(self, printer: str) -> dict[str, Any] | None:
+    def last_change(
+        self, printer: str, ignore: tuple[str, ...] = ()
+    ) -> dict[str, Any] | None:
         """The newest version that changed something (not a file's first sighting)."""
-        for v in self.history(printer, limit=200):
+        for v in self.history(printer, limit=200, ignore=ignore):
             if v["change"] != "first seen":
                 return v
         return None
 
-    def changes_since(self, printer: str, since: float) -> list[str]:
+    def changes_since(
+        self, printer: str, since: float, ignore: tuple[str, ...] = ()
+    ) -> list[str]:
         """Paths changed after `since` (first sightings aside)."""
         paths: list[str] = []
-        for v in self.history(printer, limit=200):
+        for v in self.history(printer, limit=200, ignore=ignore):
             if v["at"] <= since:
                 break
             if v["change"] != "first seen" and v["path"] not in paths:
@@ -239,7 +261,11 @@ class ConfigStore:
 
 
 async def capture(
-    store: ConfigStore, printer: str, base_url: str, now: float | None = None
+    store: ConfigStore,
+    printer: str,
+    base_url: str,
+    now: float | None = None,
+    ignore: tuple[str, ...] = (),
 ) -> tuple[bool, list[dict[str, Any]]]:
     """Record what changed on `printer`. Returns (baseline, changes): baseline is True on the first capture, when
     every file is a first sighting rather than a change."""
@@ -249,7 +275,9 @@ async def capture(
     listed = {
         f["path"]: f
         for f in await moonraker.config_files(base_url)
-        if tracked(str(f.get("path") or "")) and int(f.get("size") or 0) <= MAX_BYTES
+        if tracked(str(f.get("path") or ""))
+        and not ignored(str(f["path"]), ignore)
+        and int(f.get("size") or 0) <= MAX_BYTES
     }
     changes: list[dict[str, Any]] = []
     for path, f in sorted(listed.items()):
@@ -275,7 +303,7 @@ async def capture(
             }
         )
     for path, last in sorted(known.items()):
-        if path not in listed and not last["gone"]:
+        if path not in listed and not last["gone"] and not ignored(path, ignore):
             store.add(printer, path, now, None, None)
             changes.append({"path": path, "change": "removed", "plus": 0, "minus": 0})
     return baseline, changes

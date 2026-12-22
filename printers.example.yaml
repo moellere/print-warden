@@ -62,6 +62,7 @@ printers:
     # power_entity: sensor.x4_plug_energy   # HA kWh counter or W sensor on the plug: kWh and energy cost per print
     # print_w: 120              # no sensor: estimated kWh from watts while printing (and idle_w while heating/waiting)
     # idle_w: 60
+    # config_ignore: [saved_variables.cfg, plr.cfg]   # *.cfg files the config history leaves out (default: the first)
     # room_sensor: sensor.garage_temperature   # cold-room shutdowns quote it; a warm room offers the Klipper restart
                               # Start = power on, FIRMWARE_RESTART until Klipper is ready (two after MCU comm loss), then print.
     cameras:

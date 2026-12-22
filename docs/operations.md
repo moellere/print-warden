@@ -158,7 +158,7 @@ added to existing databases). Read `CHANGELOG.md` first: some releases change de
 | The queue offers nothing | `offer_next(printer)` returns `why` (bed not cleared, request waiting, printer busy) |
 | Bed check skipped | `bed_status` → `at_pose`; the bed must be homed at `bed_check.pose` |
 | No phone buttons | HA notify service name; the HA websocket must be connected (warden log "subscribed to HA notification actions") |
-| Estimates look off | `printer_stats` → `estimate_accuracy` and `eta_correction` |
+| Estimates look off | `printer_stats` → `estimate_accuracy`, `eta_correction` and `prep_s` |
 | A printer shows offline | `/healthz` → `connected`, `last_update_s_ago`; Moonraker URL and network |
 | Heaters left on after a failed print | the warden switches them off 2 min after an error or cancel (`heaters_off_after_failure` in `get_events`); if no such event, the warden log around that time |
 | Odd times on settled jobs | the printer host's clock: Moonraker's history uses it, so keep it on NTP (`timedatectl`) |

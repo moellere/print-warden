@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+**Upgrade notes:** no config changes are needed. Finish times get longer by each printer's usual prep, so a job near
+the edge of a `finish_window` may now wait. `saved_variables.cfg` leaves the config history; `config_ignore: []` on a
+printer keeps it.
+
+- **A restart that did not work** (Phase 75): after a Restart firmware tap the warden says whether Klipper came back,
+  or why not. The button now also works when a restart left the board shut down (Klipper's `error` state), which
+  used to be refused.
+- **Finish times include prep** (Phase 76): the time a printer usually spends heating, homing and probing is learnt
+  from its last 20 prints and added to finish times and plans. Estimates show it separately, and `printer_stats`
+  returns `prep_s`.
+- **Config history without the noise** (Phase 77): files that macros rewrite during prints are left out, by default
+  `saved_variables.cfg`; set `config_ignore` per printer.
+
 ## 0.29.1
 
 Since 0.29.0: links on the warden's pages are readable in dark mode. **Upgrade notes:** none.

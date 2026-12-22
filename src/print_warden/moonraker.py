@@ -289,6 +289,18 @@ async def klippy_state(base_url: str) -> str:
         return str(r.json().get("result", {}).get("klippy_state", "unknown"))
 
 
+async def klippy_info(base_url: str) -> tuple[str, str]:
+    """Klipper's state and the message it gives for it. Moonraker answers for a Klipper that is not connected."""
+    state = await klippy_state(base_url)
+    if state not in ("shutdown", "error"):
+        return state, ""
+    async with httpx.AsyncClient(timeout=10) as c:
+        r = await c.get(f"{base_url}/printer/info")
+        if r.is_error:  # Klipper went away between the two reads
+            return state, ""
+        return state, str(r.json().get("result", {}).get("state_message") or "")
+
+
 async def firmware_restart(base_url: str) -> None:
     async with httpx.AsyncClient(timeout=15) as c:
         (await c.post(f"{base_url}/printer/firmware_restart")).raise_for_status()
