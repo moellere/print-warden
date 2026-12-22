@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+**Upgrade notes:** no config changes are needed. Reconnect MCP clients that cache the tool list. Upload links use
+`server.public_url`, so it must be an address the client can reach.
+
+- **One-time upload links** (Phase 74): `request_upload` gives an MCP client with a shell a link and `curl` command
+  for one model file, so a large STL or 3MF does not pass through the model and the client needs no API token. A
+  link works once, for one file name, for 10 minutes, on the local network only.
+- `send_model` checks a large STL without holding every vertex in memory.
+
 ## 0.28.0
 
 Since 0.27.1: an MCP client can send a model file straight to the warden. **Upgrade notes:** no config changes are needed. Reconnect MCP clients that cache the tool list. With `server.oauth`,

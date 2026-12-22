@@ -1,4 +1,4 @@
-"""A model file sent inside an MCP call. JSON has no binary type, so OpenSCAD source and ASCII STL travel as text and
+"""Checks on a model file sent to the warden, inside an MCP call or through an upload link. JSON has no binary type, so OpenSCAD source and ASCII STL travel as text and
 binary STL or 3MF as base64, gzipped first if the caller likes. A model that types a file out can drop or change
 characters, so what arrives is checked for completeness before it is stored."""
 
@@ -13,6 +13,7 @@ import re
 import struct
 import zipfile
 import zlib
+from collections.abc import Iterable, Iterator
 from typing import Any
 
 _VERTEX = re.compile(rb"^\s*vertex\s+(\S+)\s+(\S+)\s+(\S+)\s*$", re.MULTILINE)
@@ -35,8 +36,6 @@ def decode(content: str, encoding: str, max_bytes: int) -> bytes:
         raise ValueError(f"encoding {encoding!r}: use 'text' or 'base64'")
     if len(data) > max_bytes:
         raise ValueError(f"model exceeds {max_bytes >> 20} MB")
-    if not data.strip():
-        raise ValueError("content is empty")
     return data
 
 
@@ -56,6 +55,8 @@ def _gunzip(data: bytes, max_bytes: int) -> bytes:
 def inspect(suffix: str, data: bytes, sha256: str | None = None) -> dict[str, Any]:
     """What arrived: bytes, sha256 and, for an STL, triangles and size_mm. Raises ValueError when the file is
     incomplete, is not what its name says, or does not match `sha256`."""
+    if not data.strip():
+        raise ValueError("the file is empty")
     digest = hashlib.sha256(data).hexdigest()
     if sha256 and sha256.strip().lower() != digest:
         raise ValueError(
@@ -79,23 +80,20 @@ def inspect(suffix: str, data: bytes, sha256: str | None = None) -> dict[str, An
 
 def _stl(data: bytes) -> dict[str, Any]:
     count = struct.unpack_from("<I", data, 80)[0] if len(data) >= 84 else 0
-    vertices: list[tuple[float, ...]]
     if count and len(data) == 84 + 50 * count:
-        vertices = [
+        _, size = _extent(
             v[i : i + 3]
-            for v in struct.iter_unpack("<12x9f2x", data[84:])
+            for v in struct.iter_unpack("<12x9f2x", memoryview(data)[84:])
             for i in (0, 3, 6)
-        ]
+        )
     elif _FACET.search(data):
-        count = len(_FACET.findall(data))
-        try:
-            vertices = [tuple(map(float, m)) for m in _VERTEX.findall(data)]
-        except ValueError as e:
-            raise ValueError(f"ASCII STL has a bad vertex: {e}") from None
-        if len(vertices) != 3 * count or not _END.search(data):
+        count = sum(1 for _ in _FACET.finditer(data))
+        ended = _END.search(data) is not None
+        seen, size = _extent(_ascii_vertices(data))
+        if seen != 3 * count or not ended:
             raise ValueError(
-                f"ASCII STL is incomplete: {count} facets, {len(vertices)} vertices, "
-                f"{'an' if _END.search(data) else 'no'} endsolid line"
+                f"ASCII STL is incomplete: {count} facets, {seen} vertices, "
+                f"{'an' if ended else 'no'} endsolid line"
             )
     elif len(data) >= 84 and not data.isascii():
         raise ValueError(
@@ -103,11 +101,28 @@ def _stl(data: bytes) -> dict[str, Any]:
             f"{len(data)} bytes arrived"
         )
     else:
-        raise ValueError("no STL geometry found; a binary STL needs encoding='base64'")
-    if not all(math.isfinite(c) for v in vertices for c in v):
-        raise ValueError("STL has a vertex that is not a finite number")
-    axes = list(zip(*vertices, strict=True))
-    return {
-        "triangles": count,
-        "size_mm": [round(max(a) - min(a), 2) for a in axes],
-    }
+        raise ValueError(
+            "no STL geometry found; a binary STL needs encoding='base64' in send_model"
+        )
+    return {"triangles": count, "size_mm": size}
+
+
+def _ascii_vertices(data: bytes) -> Iterator[tuple[float, ...]]:
+    for m in _VERTEX.finditer(data):
+        try:
+            yield float(m[1]), float(m[2]), float(m[3])
+        except ValueError as e:
+            raise ValueError(f"ASCII STL has a bad vertex: {e}") from None
+
+
+def _extent(vertices: Iterable[tuple[float, ...]]) -> tuple[int, list[float]]:
+    """How many vertices and the box around them, without holding them: a 100 MB STL has six million."""
+    n, lo, hi = 0, [math.inf] * 3, [-math.inf] * 3
+    for v in vertices:
+        n += 1
+        for axis, c in enumerate(v):
+            if not math.isfinite(c):
+                raise ValueError("STL has a vertex that is not a finite number")
+            lo[axis] = min(lo[axis], c)
+            hi[axis] = max(hi[axis], c)
+    return n, [round(b - a, 2) for a, b in zip(lo, hi, strict=True)] if n else []

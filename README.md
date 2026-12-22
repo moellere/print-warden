@@ -285,6 +285,7 @@ person still decides. `footprint_check(job_id)` runs it on demand. Deterministic
 ```
 curl -F file=@part.stl http://nas.local:8710/upload           # or a .scad / .3mf
 send_model("part.scad", "cube([20, 20, 10]);")                # the same from an MCP client, no curl
+request_upload("part.stl")                                    # a one-time link, for a client with a shell
 submit_job(printer="garagex4", model="part.stl", material="PETG", quality="standard", copies=1)
    -> checks the model fits, slices (tree supports, no brim), checks the gcode, uploads it to Moonraker as
       warden/<job>_<name>_<mat>.gcode and queues it; printer may be a location ("wyola")
@@ -367,7 +368,14 @@ or any other MCP client can hand over a part without reaching `/upload`. OpenSCA
 a binary STL or a 3MF goes as base64 (`encoding="base64"`), optionally gzipped first. OpenSCAD source is by far the
 cheapest for a model to write. A file that arrives cut short is refused, `sha256` catches a changed character, and
 the reply gives an STL's triangle count and size in mm to check against the part that was meant. One call holds
-about 4 MB; use `/upload` above that. It only stores the file: `submit_job` and the start rules are unchanged.
+about 4 MB. It only stores the file: `submit_job` and the start rules are unchanged.
+
+**Upload links.** `request_upload(filename)` returns a link and the `curl` command to run, for a client with a shell
+on the warden's network (Claude Code, a script). The file goes straight to the warden and not through the model, so
+a 100 MB STL costs a few tokens, and the client never needs the API token. A link takes one file under that one
+name, works once and lasts 10 minutes; the checks are `send_model`'s, and a refused upload can be retried on the
+same link. The link points at `server.public_url` and is not served on the public hostname of `server.oauth`: a
+remote client uses `send_model`.
 
 **Model pages.** `model` may also be a model page: `model_page(url)` shows its title, author, license and model
 files, and `submit_job(..., model=<page>, file="lid")` prints one of them (`file` is needed when there are several).
@@ -488,6 +496,7 @@ Access:
 | Route | Guard |
 |---|---|
 | `/mcp`, `/upload` | `PRINT_WARDEN_TOKEN` as `Authorization: Bearer …` or `?token=…` (open, with a startup warning, if unset) |
+| `/upload/<link>` | the link itself: random, one file name, one use, 10 minutes; only an MCP client can ask for one |
 | `/status`, `/history`, `/health`, `/signoff`, `/stage`, `/spools` | the token, or the operator's sign-in (below); their buttons take only the sign-in |
 | `/inbox` | the operator's sign-in only; off without `PRINT_WARDEN_OPERATOR_PASSWORD` |
 | `/obico/webhook` | `?secret=$OBICO_WEBHOOK_SECRET`; disabled if unset |
@@ -593,7 +602,7 @@ Phone buttons come back through HA's websocket event bus (`mobile_app_notificati
 ```
 src/print_warden/
   config.py     YAML -> dataclasses; secrets from env
-  inline_model.py  a model file sent inside an MCP call: decode, check it arrived whole
+  inline_model.py  a model file sent over MCP or an upload link: decode, check it arrived whole
   moonraker.py  websocket subscriber (read) + upload/start (write, policy-gated)
   rules.py      telemetry rules -> events
   watcher.py    per-printer orchestration, snapshots, light, timelapse, job tracking

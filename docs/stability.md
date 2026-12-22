@@ -92,6 +92,7 @@ Names and argument names; `?` marks an optional argument. Result fields are only
 | `register_spool` | `vendor`, `material`, `color`, `registered_by`, `net_weight_g?`, `spool_weight_g?`, `price?`, `location?`, `name?`, `diameter_mm?`, `density?` |
 | `reprint` | `job_id`, `requested_by`, `offer?` |
 | `request_start` | `job_id` |
+| `request_upload` | `filename`, `sha256?` |
 | `retire_spool` | `spool`, `retired_by` |
 | `save_batch` | `name`, `where`, `items` |
 | `send_alert` | `printer`, `message`, `severity?` |
@@ -115,6 +116,7 @@ Names and argument names; `?` marks an optional argument. Result fields are only
 |---|---|
 | `/mcp` | MCP, Streamable HTTP |
 | `/upload` | model upload (multipart `file`) |
+| `/upload/<link>` | one model file to a one-time link from `request_upload` (PUT, the file as the body; no token) |
 | `/status` | the status page |
 | `/health` | the health page (the facts of `/healthz`, for a person) |
 | `/history` | past prints with filters; label and reprint (POST, operator sign-in only) |

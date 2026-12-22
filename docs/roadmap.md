@@ -885,6 +885,18 @@ a remote caller had only the URL.
 
 Done when: a part designed in a chat is staged on a printer without leaving the chat.
 
+## Phase 74 — One-time upload links ✅ (build)
+
+`send_model` carries the file through the model, so every character of an STL costs tokens and a call holds 4 MB.
+`/upload` avoids that but needs the API token in the client's shell.
+
+- ✅ `request_upload(filename, sha256?)` returns a random link and its `curl` command. PUT to `/upload/<link>` takes
+  one file under that name, once, within 10 minutes, with `send_model`'s checks and up to 100 MB.
+- ✅ A refused or broken upload keeps the link; two uploads cannot share one. A restart closes open links.
+- ✅ Local network only: not served on the public hostname and not in the remote queue role.
+
+Done when: Claude Code on the LAN uploads a binary STL and stages it without the API token.
+
 ## Proposed, not scheduled
 
 - **A Bambu Lab backend**: a printer-link seam so a Bambu printer runs under the same start rules, bed check and
