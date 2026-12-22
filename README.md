@@ -67,6 +67,11 @@ discovered from Moonraker's object list on each (re)subscribe:
 - **A printer that stays down** (Klipper shut down or disconnected, or Moonraker unreachable) for 12 hours is raised
   again once a day, never in quiet hours, with the cause and, for a shutdown with nothing printing, the Restart
   button. The Status page shows "Down for …, since …" and the weekly digest lists it under "Klipper down".
+- **A printer powered off at idle is not down.** While its `power_device` reads off and nothing prints, the Status
+  page says "Powered off (normal when idle)" and there are no reminders, digest line or Restart button. When
+  Moonraker has no reading from the plug (`init` or `error`), the phone gets one "can't read its power plug" notice
+  in place of the daily reminders: a print may not be able to power the printer on. A new Klipper shutdown still
+  alerts then.
 - **Klipper disconnecting from Moonraker** on an idle printer alerts only if it is not back within 60 s: a
   FIRMWARE_RESTART (after an e-stop, or the Restart button) disconnects it for seconds and is no longer an alert.
   During a print it alerts at once.

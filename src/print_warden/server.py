@@ -2714,6 +2714,15 @@ async def _restart_followup(printer: str) -> None:
                 printer, "info", f"{printer}: Klipper is ready", "The restart worked."
             )
         return
+    if await w.read_mains() == "off":
+        if HA:
+            await HA.alert(
+                printer,
+                "info",
+                f"{printer} is powered off",
+                "Klipper stays down until the printer has power. The next print powers it on and restarts Klipper.",
+            )
+        return
     again = rules.restart_helps(state, message)
     why = " ".join(message.split())[:200] or f"Klipper is {state}."
     if state == "error" and again:
@@ -3142,6 +3151,7 @@ def _latest_snapshot(printer: str) -> str | None:
 
 async def status_data() -> dict[str, Any]:
     """What /status shows: the health report plus what only an authenticated reader may see (job names, queue)."""
+    await _read_mains(60)
     report = health_report()
     for n, p in report["printers"].items():
         active = JOBS.find_active(n)
@@ -3165,6 +3175,8 @@ async def status_data() -> dict[str, Any]:
         )
         p["bed_since"] = BED.state(n)["since"]
         p["down_since"] = _down_since(n, time.time())
+        p["powered_off"] = _powered_off(n)
+        p["plug_unreadable"] = _w(n).mains == "unreadable"
         last = CONFIGS.last_change(n, _w(n).p.config_ignore)
         p["config_changed"] = (
             last if last and time.time() - last["at"] < CONFIG_RECENT_S else None
@@ -4649,6 +4661,7 @@ async def digest_tick(now: float | None = None, force: bool = False) -> str | No
 
 
 async def _digest(now: float) -> dict[str, Any]:
+    await _read_mains(60)
     down = {n: now - t for n in WATCHERS if (t := _down_since(n, now)) is not None}
     return digest.summary(
         JOBS.since(now - digest.WEEK_S), await upkeep_report(now), now, down
@@ -4753,16 +4766,76 @@ async def queue_nudges(now: float | None = None) -> int:
 DOWN_LOOKBACK_S = 30 * 86400
 
 
+PLUG_CONFIRM_S = 1800
+"""A plug has to stay unreadable this long before it is raised: Moonraker reads `init` while it starts."""
+
+
+async def _read_mains(max_age_s: float = 0) -> None:
+    """Refresh every connected printer's power-device reading (`PrinterWatcher.mains`)."""
+
+    async def one(w: PrinterWatcher) -> None:
+        if w.status().get("moonraker_connected"):
+            await w.read_mains(max_age_s)
+        else:
+            w.mains = None
+
+    await asyncio.gather(*(one(w) for w in WATCHERS.values()))
+
+
+def _powered_off(n: str) -> bool:
+    """The printer's power device reads off, its Klipper is not ready and nothing is printing: idle, not down (a
+    USB-powered board stays shut down until the next start powers the printer on)."""
+    w = _w(n)
+    active = JOBS.find_active(n)
+    return (
+        w.mains == "off"
+        and w.status().get("klippy") != "ready"
+        and not (active and active["state"] == "printing")
+    )
+
+
+async def _plug_nudge(n: str, now: float) -> int:
+    """Raise a power device Moonraker cannot read, once per outage."""
+    if _w(n).mains != "unreadable":
+        if _w(
+            n
+        ).mains:  # read again; an unreachable Moonraker says nothing about the plug
+            JOBS.kv_delete(f"plug_bad:{n}")
+            JOBS.kv_delete(f"plug_told:{n}")
+        return 0
+    since = JOBS.kv_get(f"plug_bad:{n}")
+    if not since:
+        JOBS.kv_set(f"plug_bad:{n}", str(now))
+        return 0
+    if now - float(since) < PLUG_CONFIRM_S or JOBS.kv_get(f"plug_told:{n}"):
+        return 0
+    assert HA
+    await HA.alert(
+        n,
+        "warning",
+        f"{n}: can't read its power plug",
+        f"Moonraker has no reading from power device {_w(n).p.power_device!r}, so the warden can't tell whether "
+        "the printer is on and may not be able to power it on for a print. Check that the plug is online and its "
+        "address in moonraker.conf, then restart Moonraker.",
+    )
+    JOBS.kv_set(f"plug_told:{n}", str(now))
+    return 1
+
+
 def _down_since(n: str, now: float) -> float | None:
-    """When Klipper on `n` stopped being ready (None while it is ready): from the event log, else when the hourly
-    pass first saw it down."""
+    """When Klipper on `n` stopped being ready (None while it is ready or powered off): from the event log, else
+    when the hourly pass first saw it down; not before the printer was last seen powered off."""
+    if _powered_off(n):
+        return None
     st = _w(n).status()
     if st.get("moonraker_connected") and st.get("klippy") == "ready":
         return None
     seen = JOBS.kv_get(f"down_seen:{n}")
-    return nudges.down_since(
+    since = nudges.down_since(
         STORE.query(n, since=now - DOWN_LOOKBACK_S, limit=500)
     ) or (float(seen) if seen else None)
+    off = JOBS.kv_get(f"off_seen:{n}")
+    return max(since, float(off)) if since and off else since
 
 
 def _restartable(n: str) -> bool:
@@ -4788,20 +4861,27 @@ def _shutdown_min_temp(n: str, now: float) -> float | None:
 async def down_nudges(now: float | None = None) -> int:
     """`nudges`: a printer whose Klipper has been down `DOWN_AFTER_S` is raised again daily, with Restart firmware
     when that is allowed; a cold-room shutdown whose `room_sensor` reads warm again is offered the restart once.
-    Never in quiet hours. Returns how many were sent."""
+    Never in quiet hours. A printer that is powered off is not down, and one whose power device cannot be read gets
+    one notice about the plug instead. Returns how many were sent."""
     now = time.time() if now is None else now
     if not HA:
         return 0
     quiet = bool(WATCHERS) and await next(iter(WATCHERS.values())).quiet()
+    await _read_mains()
     sent = 0
     for n, w in WATCHERS.items():
+        if not quiet:
+            sent += await _plug_nudge(n, now)
+        if _powered_off(n):
+            JOBS.kv_set(f"off_seen:{n}", str(now))
+            await HA.clear_notification(restart_tag(n))
         since = _down_since(n, now)
         if since is None:
             JOBS.kv_delete(f"down_seen:{n}")
             continue
         if not JOBS.kv_get(f"down_seen:{n}"):
             JOBS.kv_set(f"down_seen:{n}", str(since))
-        if quiet:
+        if quiet or w.mains == "unreadable":
             continue
         st = w.status()
         sd = _last_shutdown(n, now)

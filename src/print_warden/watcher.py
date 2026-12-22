@@ -45,6 +45,7 @@ FINAL_KINDS = ("print_complete", "print_cancelled", "print_error")
 COOL_SCALE = 1.0
 """Scales the cooling grace; the demo runs it faster."""
 PAUSE_POLL_S = 30.0
+MAINS_READ_S = 5.0
 BED_SETTLE_S = 30.0
 
 
@@ -123,6 +124,9 @@ class PrinterWatcher:
         """Layer snapshots that failed during the current print."""
         self.klippy_ready_at = 0.0
         """When Klipper last reported ready (a disconnect followed by this within the grace is a restart)."""
+        self.mains: str | None = None
+        """What the power device last read (see `read_mains`)."""
+        self.mains_at = 0.0
         self.last_alert: dict[str, float] = {}
         self.last_update = 0.0
         self.meter = (
@@ -156,11 +160,26 @@ class PrinterWatcher:
 
     async def _mains_off(self) -> bool:
         """The power device reads off. A failed read counts as on, so a real fault still alerts."""
-        assert self.p.power_device
+        return await self.read_mains() == "off"
+
+    async def read_mains(self, max_age_s: float = 0) -> str | None:
+        """The printer's power device: `on`, `off`, `unreadable` (Moonraker answers but has no reading: `init`,
+        `error`, no such device), or None (no device configured, or Moonraker itself does not answer)."""
+        if not self.p.power_device:
+            return None
+        if time.time() - self.mains_at < max_age_s:
+            return self.mains
         try:
-            return await moonraker.power(self.p.moonraker, self.p.power_device) == "off"
-        except httpx.HTTPError:
-            return False
+            state = await asyncio.wait_for(
+                moonraker.power(self.p.moonraker, self.p.power_device), MAINS_READ_S
+            )
+            self.mains = state if state in ("on", "off") else "unreadable"
+        except httpx.HTTPStatusError:
+            self.mains = "unreadable"
+        except (httpx.HTTPError, TimeoutError, ValueError):
+            self.mains = None
+        self.mains_at = time.time()
+        return self.mains
 
     def _spawn(self, coro: Any) -> None:
         t = asyncio.create_task(coro)
@@ -1066,6 +1085,8 @@ class PrinterWatcher:
         await asyncio.sleep(DISCONNECT_GRACE_S)
         # back by notify_klippy_ready, or seen ready by a Moonraker reconnect that never sends one
         if self.klippy_ready_at >= since or self.status().get("klippy") == "ready":
+            return
+        if await self._mains_off():  # powered down while idle: not a fault
             return
         ev = Event(
             self.p.name,
