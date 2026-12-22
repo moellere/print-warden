@@ -1,8 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.29.0
 
-**Upgrade notes:** no config changes are needed. Reconnect MCP clients that cache the tool list. Upload links use
+Since 0.28.0: one-time links to upload a model file. **Upgrade notes:** no config changes are needed. Reconnect MCP clients that cache the tool list. Upload links use
 `server.public_url`, so it must be an address the client can reach.
 
 - **One-time upload links** (Phase 74): `request_upload` gives an MCP client with a shell a link and `curl` command
