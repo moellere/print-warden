@@ -2,6 +2,7 @@ import asyncio
 import time
 import uuid
 
+import httpx
 import pytest
 from starlette.testclient import TestClient
 
@@ -1651,6 +1652,114 @@ async def test_finish_times_include_the_printers_prep(clean_queues, monkeypatch)
     w.mr.state["print_stats"]["print_duration"] = 60
     assert server._print_left_s("testp") == pytest.approx(600, abs=2)
     _ready_printer("testp")
+
+
+async def test_a_printer_powered_off_at_idle_is_not_down(clean_queues, monkeypatch):
+    import dataclasses
+
+    from print_warden import moonraker, status
+    from print_warden.events import Event
+    from print_warden.watcher import PrinterWatcher
+
+    plug, prompts, alerts, cleared = {"s": "off"}, [], [], []
+
+    async def power(base, device, action=None):
+        if isinstance(plug["s"], Exception):
+            raise plug["s"]
+        return plug["s"]
+
+    async def calm(self):
+        return False
+
+    async def notify(title, message, actions, image=None, tag=None, **kw):
+        prompts.append(title)
+        return True
+
+    async def alert(printer, severity, title, message, url=None):
+        alerts.append(title)
+        return True
+
+    async def clear(tag):
+        cleared.append(tag)
+
+    w = _ready_printer("testp")
+    _ready_printer("testq")
+    monkeypatch.setattr(w, "p", dataclasses.replace(w.p, power_device="printer"))
+    monkeypatch.setattr(moonraker, "power", power)
+    monkeypatch.setattr(PrinterWatcher, "quiet", calm)
+    monkeypatch.setattr(server.HA, "notify_actionable", notify)
+    monkeypatch.setattr(server.HA, "alert", alert)
+    monkeypatch.setattr(server.HA, "clear_notification", clear)
+    keys = ("down_nudge", "down_seen", "off_seen", "plug_bad", "plug_told")
+    for k in keys:
+        server.JOBS.kv_delete(f"{k}:testp")
+    t0, h = time.time(), 3600
+    server.STORE.add(Event("testp", "klippy_shutdown", "critical", "x", {}, ts=t0))
+    w.mr.state["webhooks"] = {"state": "error", "state_message": MCU_STILL_DOWN}
+    try:
+        # off: no reminder, not down, no button, said plainly on the page
+        assert await server.down_nudges(t0 + 48 * h) == 0
+        assert cleared == ["print_warden_restart_testp"]
+        assert server._down_since("testp", t0 + 48 * h) is None
+        page = status.render(await server.status_data())
+        assert "Powered off (normal when idle)" in page and "Down for" not in page
+        assert "Klipper error" not in page
+        # power is back and Klipper is not: down, counted from when it last had no power
+        plug["s"] = "on"
+        assert await server.down_nudges(t0 + 49 * h) == 0
+        assert await server.down_nudges(t0 + 61 * h) == 1
+        assert prompts == ["testp: Klipper down for 13 h"]
+        # a plug with no reading is its own problem, raised once, instead of the reminder
+        plug["s"] = "init"
+        assert await server.down_nudges(t0 + 90 * h) == 0
+        assert await server.down_nudges(t0 + 91 * h) == 1
+        assert alerts == ["testp: can't read its power plug"]
+        assert await server.down_nudges(t0 + 140 * h) == 0 and len(prompts) == 1
+        w.mains_at = 0
+        assert "read its power plug" in status.render(await server.status_data())
+        # Moonraker not answering says nothing about the plug
+        plug["s"] = httpx.ConnectError("gone")
+        await server._read_mains()
+        assert w.mains is None and server.JOBS.kv_get("plug_told:testp")
+        plug["s"] = "off"
+        await server.down_nudges(t0 + 141 * h)
+        assert server.JOBS.kv_get("plug_told:testp") is None
+        # a print that lost its power is not idle
+        _printing_on("testp", "warden/p.gcode")
+        w.mr.state["webhooks"] = {"state": "shutdown"}
+        assert not server._powered_off("testp")
+    finally:
+        w.mains = None
+        for k in keys:
+            server.JOBS.kv_delete(f"{k}:testp")
+        _ready_printer("testp")
+        server.STORE.add(Event("testp", "klippy_ready", "info", "Klipper ready"))
+
+
+async def test_a_restart_with_the_power_off_explains_itself(monkeypatch):
+    from print_warden import moonraker
+
+    prompts, alerts = [], []
+
+    async def klippy_info(base):
+        return "error", MCU_STILL_DOWN
+
+    async def read_mains(max_age_s=0):
+        return "off"
+
+    async def notify(*a, **kw):
+        prompts.append(a)
+
+    async def alert(printer, severity, title, message, url=None):
+        alerts.append(title)
+
+    monkeypatch.setattr(moonraker, "klippy_info", klippy_info)
+    monkeypatch.setattr(server.WATCHERS["testp"], "read_mains", read_mains)
+    monkeypatch.setattr(server.HA, "notify_actionable", notify)
+    monkeypatch.setattr(server.HA, "alert", alert)
+    monkeypatch.setattr(server, "RESTART_POLL_S", 0.001)
+    await server._restart_followup("testp")
+    assert prompts == [] and alerts == ["testp is powered off"]
 
 
 async def test_no_mcp_tool_can_restart_firmware():

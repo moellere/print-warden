@@ -930,6 +930,19 @@ The recent config changes on garagex4 were all `saved_variables.cfg`, which macr
 
 Done when: a week of prints with no config edit logs no `config_changed`.
 
+## Phase 78 — A printer powered off at idle is not down ✅ (build)
+
+wyolax1's PSU is switched off at idle while its board stays on USB power, so its Klipper is always "down". The
+reminders never read the plug, and the plug itself read `init`, which counted as on.
+
+- ✅ `PrinterWatcher.read_mains`: `on`, `off`, `unreadable` (Moonraker has no reading) or none.
+- ✅ Off with nothing printing: "Powered off (normal when idle)" on the Status page; no reminder, digest line, disconnect
+  alert or Restart button, and a tap on an old button is answered with "powered off".
+- ✅ Unreadable for half an hour or more: one notice about the plug instead of the daily reminders. New shutdowns
+  still alert, since a real fault cannot be told apart. `/healthz` is unchanged.
+
+Done when: wyolax1 idles for a week with no Klipper reminder, and its plug problem was raised once.
+
 ## Proposed, not scheduled
 
 - **A Bambu Lab backend**: a printer-link seam so a Bambu printer runs under the same start rules, bed check and

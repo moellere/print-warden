@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+**Upgrade notes:** none.
+
+- **A printer powered off at idle is not down** (Phase 78): while its `power_device` reads off, the Status page says so
+  and there are no "still down" reminders, digest line or Restart button. A plug Moonraker cannot read is raised
+  once, as its own problem, instead of the daily reminders.
+
 ## 0.30.0
 
 Since 0.29.1: a failed Klipper restart is reported and can be retried, finish times include prep, and the config history

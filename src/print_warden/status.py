@@ -146,7 +146,11 @@ def render(
             else "offline"
         )
         rows = []
-        if p.get("activity"):
+        if p.get("powered_off"):
+            rows.append(
+                '<p class="mute">Powered off (normal when idle). The next print powers it on.</p>'
+            )
+        elif p.get("activity"):
             rows.append(f"<p>{_e(p['activity'])}</p>")
         if p.get("last_shutdown"):
             sd = p["last_shutdown"]
@@ -157,6 +161,10 @@ def render(
             )
             rows.append(
                 f'<p class="{cls}">{label}: {_e(str(sd["cause"]).replace("_", " "))} — {_e(sd["hint"])}</p>'
+            )
+        if p.get("plug_unreadable"):
+            rows.append(
+                '<p class="warn">Can\'t read its power plug: a print may not be able to power it on.</p>'
             )
         if p.get("down_since"):
             t = float(p["down_since"])
