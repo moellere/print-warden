@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+**Upgrade notes:** none.
+
+- **Links are readable in dark mode**: "timelapse" and "model page" on History, and the plain links on the Health,
+  Sign-off and Add a print pages, used the browser's dark blue on a dark background.
+
 ## 0.29.0
 
 Since 0.28.0: one-time links to upload a model file. **Upgrade notes:** no config changes are needed. Reconnect MCP clients that cache the tool list. Upload links use
