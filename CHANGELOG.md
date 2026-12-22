@@ -1,8 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.28.0
 
-**Upgrade notes:** no config changes are needed. Reconnect MCP clients that cache the tool list. With `server.oauth`,
+Since 0.27.1: an MCP client can send a model file straight to the warden. **Upgrade notes:** no config changes are needed. Reconnect MCP clients that cache the tool list. With `server.oauth`,
 the queue role can now send model files (`send_model`); it could already submit them by URL.
 
 - **Send a model over MCP** (Phase 73): `send_model` takes a file inside the call, so Claude or another MCP client can
