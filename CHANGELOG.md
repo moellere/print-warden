@@ -1,8 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.30.1
 
-**Upgrade notes:** none.
+Since 0.30.0: a printer powered off at idle is no longer reported as down. **Upgrade notes:** none.
 
 - **A printer powered off at idle is not down** (Phase 78): while its `power_device` reads off, the Status page says so
   and there are no "still down" reminders, digest line or Restart button. A plug Moonraker cannot read is raised
