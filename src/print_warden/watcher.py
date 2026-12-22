@@ -1095,7 +1095,10 @@ class PrinterWatcher:
         assert self.configs
         try:
             baseline, changes = await config_history.capture(
-                self.configs, self.p.name, self.p.moonraker
+                self.configs,
+                self.p.name,
+                self.p.moonraker,
+                ignore=self.p.config_ignore,
             )
         except httpx.HTTPError as e:
             log.info("%s config history: %s", self.p.name, e)
@@ -1124,7 +1127,11 @@ class PrinterWatcher:
             ),
             None,
         )
-        return self.configs.changes_since(self.p.name, good) if good else []
+        return (
+            self.configs.changes_since(self.p.name, good, self.p.config_ignore)
+            if good
+            else []
+        )
 
     async def room_c(self) -> float | None:
         """The `room_sensor` reading in °C, or None with no sensor or no reading."""

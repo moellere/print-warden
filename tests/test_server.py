@@ -1525,8 +1525,20 @@ async def test_a_restart_tap_needs_klipper_shut_down_and_nothing_printing(
     async def firmware_restart(base):
         restarts.append(base)
 
+    async def klippy_info(base):
+        return state["s"], state.get("msg", "")
+
+    async def followup(printer):
+        pass
+
+    monkeypatch.setattr(server, "_restart_followup", followup)
     monkeypatch.setattr(moonraker, "klippy_state", klippy_state)
+    monkeypatch.setattr(moonraker, "klippy_info", klippy_info)
     monkeypatch.setattr(moonraker, "firmware_restart", firmware_restart)
+    why = await server._handle_action("PRINT_WARDEN_RESTART_testp", {}, "phone tap")
+    assert "not shut down" in why and restarts == []
+    # a config error wants an edit, not a restart
+    state.update(s="error", msg='Unknown option. Then use the "RESTART" command')
     why = await server._handle_action("PRINT_WARDEN_RESTART_testp", {}, "phone tap")
     assert "not shut down" in why and restarts == []
     state["s"] = "shutdown"
@@ -1538,6 +1550,107 @@ async def test_a_restart_tap_needs_klipper_shut_down_and_nothing_printing(
     _printing_on("testp", "warden/p.gcode")
     why = await server._handle_action("PRINT_WARDEN_RESTART_testp", {}, "phone tap")
     assert "is printing" in why and len(restarts) == 1
+
+
+MCU_STILL_DOWN = (
+    "Can not update MCU 'mcu' config as it is shutdown\nOnce the underlying issue is corrected, use the\n"
+    '"FIRMWARE_RESTART" command to reset the firmware, reload the\nconfig, and restart the host software.'
+)
+
+
+async def test_a_restart_that_fails_says_why_and_offers_one_more(
+    clean_queues, monkeypatch
+):
+    from print_warden import moonraker
+
+    replies, restarts, prompts, alerts = [], [], [], []
+
+    async def klippy_info(base):
+        return replies.pop(0) if len(replies) > 1 else replies[0]
+
+    async def firmware_restart(base):
+        restarts.append(base)
+
+    async def notify(title, message, actions, image=None, tag=None, **kw):
+        prompts.append((title, message, [a for a, _ in actions], tag))
+        return True
+
+    async def alert(printer, severity, title, message, url=None):
+        alerts.append((severity, title))
+        return True
+
+    monkeypatch.setattr(moonraker, "klippy_info", klippy_info)
+    monkeypatch.setattr(moonraker, "firmware_restart", firmware_restart)
+    monkeypatch.setattr(server.HA, "notify_actionable", notify)
+    monkeypatch.setattr(server.HA, "alert", alert)
+    monkeypatch.setattr(server, "RESTART_POLL_S", 0.001)
+    monkeypatch.setattr(server, "RESTART_WAIT_S", 0.2)
+
+    async def tap():
+        assert (
+            await server._handle_action("PRINT_WARDEN_RESTART_testp", {}, "phone tap")
+            is None
+        )
+        await asyncio.gather(*server._RESTARTS)
+
+    # the board is still shut down: one restart per tap, then the button again
+    replies[:] = [("shutdown", "x"), ("startup", ""), ("error", MCU_STILL_DOWN)]
+    await tap()
+    assert len(restarts) == 1 and alerts == []
+    title, message, actions, tag = prompts[0]
+    assert "did not bring Klipper back" in title and "second one resets it" in message
+    assert actions == ["PRINT_WARDEN_RESTART_testp"]
+    assert tag == "print_warden_restart_testp"
+    ev = server.STORE.query("testp", limit=1)[0]
+    assert ev["kind"] == "firmware_restart_failed" and ev["data"]["klippy"] == "error"
+    # the second tap is accepted in the error state and brings it back
+    replies[:] = [("error", MCU_STILL_DOWN), ("error", MCU_STILL_DOWN), ("ready", "")]
+    await tap()
+    assert len(restarts) == 2 and len(prompts) == 1
+    assert alerts == [("info", "testp: Klipper is ready")]
+    # nothing another restart would fix: no button
+    replies[:] = [("shutdown", "x"), ("disconnected", "")]
+    await tap()
+    assert len(prompts) == 1 and alerts[-1][0] == "warning"
+
+
+def test_a_failed_restart_keeps_the_restart_button_and_the_min_temp(clean_queues):
+    from print_warden.events import Event
+
+    w = _ready_printer("testp")
+    try:
+        w.mr.state["webhooks"] = {"state": "error", "state_message": MCU_STILL_DOWN}
+        now = time.time()
+        msg = "Sensor 'extruder' temperature 4.174 not in range 5.000:250.000"
+        server.STORE.add(Event("testp", "klippy_shutdown", "warning", msg, {}, ts=now))
+        assert server._restartable("testp")
+        assert server._shutdown_min_temp("testp", now + 1) == 5.0
+        w.mr.state["webhooks"]["state_message"] = "Unknown option in printer.cfg"
+        assert not server._restartable("testp")
+    finally:
+        _ready_printer("testp")
+        server.STORE.add(Event("testp", "klippy_ready", "info", "Klipper ready"))
+
+
+async def test_finish_times_include_the_printers_prep(clean_queues, monkeypatch):
+    monkeypatch.setattr(server, "_prep_s", lambda n: 600.0)
+    monkeypatch.setattr(server, "_correction", lambda n: 1.0)
+    _ready_printer("testp")
+    job = _queued(est_seconds=660)
+    pub = server._job_public(job)
+    assert pub["est_human"] == "0h 11m + 0h 10m prep"
+    assert pub["est_corrected_seconds"] == 660 and pub["est_prep_seconds"] == 600
+    assert server._eta_free_s("testp") == 1260
+    row = (await server._week_plan(time.time()))["testp"][0]
+    assert row["finish"] - row["start"] == 1260
+    assert server._total_est({"printer": "testp", "est_seconds": None}) == 0
+    # heating: what is left of the prep still counts; printing: it is over
+    server.JOBS.transition(job["id"], "printing", started_at=time.time() - 240)
+    w = _ready_printer("testp", state="printing")
+    assert server._print_left_s("testp") == pytest.approx(660 + 360, abs=2)
+    w.mr.state["print_stats"]["print_duration"] = 60
+    assert server._print_left_s("testp") == pytest.approx(600, abs=2)
+    _ready_printer("testp")
 
 
 async def test_no_mcp_tool_can_restart_firmware():

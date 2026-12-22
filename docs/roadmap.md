@@ -897,6 +897,39 @@ Done when: a part designed in a chat is staged on a printer without leaving the 
 
 Done when: Claude Code on the LAN uploads a binary STL and stages it without the API token.
 
+## Phase 75 — A restart that did not work ✅ (build)
+
+wyolax1's Restart firmware was tapped on 12/20. Klipper came back in `error` ("Can not update MCU 'mcu' config as it is
+shutdown"), a state the button refused, and nothing said so.
+
+- ✅ `rules.restart_helps`: a restart is allowed while Klipper is shut down, or in an `error` whose message asks for
+  FIRMWARE_RESTART. A config error is still refused. Still a person's tap, still never during a print.
+- ✅ After a tap the warden watches Klipper for up to a minute: "Klipper is ready", or why not
+  (`firmware_restart_failed`), with the button again when another restart may help. One tap is one restart.
+- ✅ The daily "still down" reminder and the warm-room offer carry the button in that state too.
+
+Done when: wyolax1 comes back from the phone after a restart that failed.
+
+## Phase 76 — Finish times that include prep ✅ (build)
+
+garagex4's last 19 completed prints each took 8 to 11 minutes longer than their print time, and no finish time said so.
+
+- ✅ `stats.prep_s`: the median start-to-finish time less print time of a printer's last 20 completed prints.
+- ✅ Added to finish times, `finish_window`, the queue, batch, split and week plans, and the choice of printer. The
+  cheap-power rule still uses the print time alone.
+- ✅ Shown apart from the print time ("0h 11m + 0h 10m prep"); `printer_stats` returns `prep_s`.
+
+Done when: a short print's announced finish is within a few minutes of the real one.
+
+## Phase 77 — Config history without the noise ✅ (build)
+
+The recent config changes on garagex4 were all `saved_variables.cfg`, which macros rewrite during prints.
+
+- ✅ Per-printer `config_ignore` (names or globs; default `saved_variables.cfg`): not read, not reported, and not
+  named as a suspect when a print fails. Versions already recorded stay readable by path.
+
+Done when: a week of prints with no config edit logs no `config_changed`.
+
 ## Proposed, not scheduled
 
 - **A Bambu Lab backend**: a printer-link seam so a Bambu printer runs under the same start rules, bed check and

@@ -153,7 +153,7 @@ def _eta_free_s(name: str) -> float | None:
     if st.get("state") in ("printing", "paused"):
         rest = _print_left_s(name)
         left = 3600.0 if rest is None else rest
-    return left + sum(_corrected_est(j) for j in JOBS.queue(name))
+    return left + sum(_total_est(j) for j in JOBS.queue(name))
 
 
 async def _resolve_printer(
@@ -328,7 +328,10 @@ def _job_public(job: dict[str, Any]) -> dict[str, Any]:
     if j.get("est_seconds"):
         corrected = _corrected_est(j)
         j["est_corrected_seconds"] = corrected
-        j["est_human"] = _hm(corrected) + (
+        prep = _prep_s(j["printer"])
+        j["est_prep_seconds"] = prep
+        j["est_human"] = _hm(corrected) + (f" + {_hm(prep)} prep" if prep else "")
+        j["est_human"] += (
             f" (Orca {_hm(j['est_seconds'])})" if corrected != j["est_seconds"] else ""
         )
     return j
@@ -354,6 +357,25 @@ def _correction(printer: str) -> float:
 
 def _corrected_est(job: dict[str, Any]) -> float:
     return round((job.get("est_seconds") or 0) * _correction(job["printer"]))
+
+
+_PREPS: dict[str, tuple[float, float]] = {}
+
+
+def _prep_s(printer: str) -> float:
+    """This printer's usual time per print besides printing, from its last 90 days (cached for a minute)."""
+    hit = _PREPS.get(printer)
+    if hit and time.time() - hit[1] < 60:
+        return hit[0]
+    prep = stats.prep_s(JOBS.since(time.time() - 90 * 86400, printer), printer)
+    _PREPS[printer] = (prep, time.time())
+    return prep
+
+
+def _total_est(job: dict[str, Any]) -> float:
+    """Start to finish: the corrected print time plus the printer's prep. 0 when the job has no estimate."""
+    est = _corrected_est(job)
+    return est + _prep_s(job["printer"]) if est else 0
 
 
 async def _spool_facts(printer: str) -> tuple[str | None, float | None]:
@@ -415,7 +437,7 @@ async def _auto_gate(
         w.check_skipped,
     )
     if not policy.finish_ok(
-        w.p.finish_window, datetime.now().astimezone(), _corrected_est(job)
+        w.p.finish_window, datetime.now().astimezone(), _total_est(job)
     ):
         ok = False
         reasons.append(f"would finish outside finish_window ({w.p.finish_window})")
@@ -979,7 +1001,9 @@ async def submit_split(
             cache_dir=CFG.storage_dir / "slice-cache",
         )
         per_copy = (one.est_seconds or 0) * _correction(n)
-        cands.append(schedule.Candidate(n, eta or 0.0, per_copy, per_plate))
+        cands.append(
+            schedule.Candidate(n, (eta or 0.0) + _prep_s(n), per_copy, per_plate)
+        )
     if not cands:
         raise ValueError(f"no printer can take this: {skipped}")
     share = schedule.allocate(copies, cands)
@@ -1151,7 +1175,9 @@ async def submit_batch(
                 project=project,
                 plate=u["plate"],
             )
-            durations[u["key"]][n] = (timed.est_seconds or 0) * _correction(n)
+            durations[u["key"]][n] = (timed.est_seconds or 0) * _correction(
+                n
+            ) + _prep_s(n)
     homeless = [k for k, d in durations.items() if not d]
     if homeless:
         raise ValueError(
@@ -1232,7 +1258,10 @@ def batch_status(batch_id: str) -> dict[str, Any]:
         "failed": sum(1 for j in jobs if j["state"] == "failed"),
         "total": len(jobs),
         "remaining_s": round(
-            sum((j.get("est_seconds") or 0) * _correction(j["printer"]) for j in left)
+            sum(
+                _corrected_est(j) if j["state"] == "printing" else _total_est(j)
+                for j in left
+            )
         ),
         "remaining_g": round(sum(float(j.get("filament_g") or 0) for j in left)),
         "jobs": [
@@ -1326,7 +1355,7 @@ async def advance_queue(printer: str) -> dict[str, Any]:
     if CFG.plan_offers:
         now = time.time()
         at, wait = plan.slot(
-            _lane(printer, now, await _prices(now)), now, _corrected_est(head)
+            _lane(printer, now, await _prices(now)), now, _total_est(head)
         )
         if at is not None and at > now + 60:
             JOBS.kv_set(f"plan_hold:{printer}", str(at))
@@ -1338,7 +1367,7 @@ async def advance_queue(printer: str) -> dict[str, Any]:
         JOBS.kv_delete(f"plan_hold:{printer}")
     pr = CFG.presence
     if pr and pr.away_offer_max_hours is not None and presence.away():
-        est_h = _corrected_est(head) / 3600
+        est_h = _total_est(head) / 3600
         if est_h > pr.away_offer_max_hours:
             return {
                 "action": "none",
@@ -1652,7 +1681,7 @@ def print_history(
 @mcp.tool()
 def printer_stats(days: int = 90) -> dict[str, Any]:
     """From the last `days` of jobs: how Orca's estimates compare with real print times (and the correction each
-    printer's ETAs now use), failure rates by printer / material / quality with the commonest reasons, prints,
+    printer's ETAs now use), `prep_s` (each printer's usual heating and probing time, added to its ETAs), failure rates by printer / material / quality with the commonest reasons, prints,
     hours, grams, filament cost, kWh and energy cost per month, and per metered printer its kWh, mean draw while
     printing, mean heat-up and energy cost."""
     rows = [
@@ -1662,6 +1691,7 @@ def printer_stats(days: int = 90) -> dict[str, Any]:
     return {
         "estimate_accuracy": stats.estimate_accuracy(rows),
         "eta_correction": {n: _correction(n) for n in WATCHERS},
+        "prep_s": {n: _prep_s(n) for n in WATCHERS},
         "by_printer": stats.outcomes(real, "printer"),
         "by_material": stats.outcomes(real, "material"),
         "by_quality": stats.outcomes(real, "quality"),
@@ -1700,9 +1730,9 @@ async def request_start(job_id: str) -> dict[str, Any]:
     )
     window = _w(job["printer"]).p.finish_window
     if window and not policy.finish_ok(
-        window, datetime.now().astimezone(), _corrected_est(job)
+        window, datetime.now().astimezone(), _total_est(job)
     ):
-        done = datetime.now().astimezone() + timedelta(seconds=_corrected_est(job))
+        done = datetime.now().astimezone() + timedelta(seconds=_total_est(job))
         body += f" Finishes ~{done:%H:%M}, outside {window}."
     if not ok:
         body += " — BLOCKED: " + "; ".join(reasons)
@@ -2627,11 +2657,12 @@ def label_print(
 
 
 async def restart_firmware(printer: str, who: str) -> None:
-    """FIRMWARE_RESTART for an operator's tap on a shutdown alert: only while Klipper is shut down and no print is
-    running, so a stale button cannot restart a printer that has moved on."""
+    """FIRMWARE_RESTART for an operator's tap on a shutdown alert: only while Klipper is shut down (or in an error
+    that asks for the restart, `rules.restart_helps`) and no print is running, so a stale button cannot restart a
+    printer that has moved on. One tap is one restart; `_restart_followup` says whether Klipper came back."""
     w = _w(printer)
-    state = await moonraker.klippy_state(w.p.moonraker)
-    if state != "shutdown":
+    state, message = await moonraker.klippy_info(w.p.moonraker)
+    if not rules.restart_helps(state, message):
         raise ValueError(
             f"Klipper on {printer} is {state}, not shut down: nothing to restart"
         )
@@ -2651,6 +2682,66 @@ async def restart_firmware(printer: str, who: str) -> None:
     )
     if HA:
         await HA.clear_notification(restart_tag(printer))
+    task = asyncio.get_running_loop().create_task(_restart_followup(printer))
+    _RESTARTS.add(task)
+    task.add_done_callback(_RESTARTS.discard)
+
+
+_RESTARTS: set[asyncio.Task[None]] = set()
+RESTART_WAIT_S = 60.0
+RESTART_POLL_S = 4.0
+
+
+async def _restart_followup(printer: str) -> None:
+    """After a tapped restart: tell the operator that Klipper is ready, or why it is not, with the button again when
+    another restart may help. Never restarts by itself."""
+    w = _w(printer)
+    state, message, before = "unknown", "", None
+    deadline = time.monotonic() + RESTART_WAIT_S
+    while time.monotonic() < deadline:
+        await asyncio.sleep(RESTART_POLL_S)
+        try:
+            state, message = await moonraker.klippy_info(w.p.moonraker)
+        except (httpx.HTTPError, ValueError) as e:
+            state, message = "unreachable", str(e)
+        # a state read just after the restart can be the old one: it has to hold for two reads
+        if state == "ready" or (state in ("shutdown", "error") and state == before):
+            break
+        before = state
+    if state == "ready":
+        if HA:
+            await HA.alert(
+                printer, "info", f"{printer}: Klipper is ready", "The restart worked."
+            )
+        return
+    again = rules.restart_helps(state, message)
+    why = " ".join(message.split())[:200] or f"Klipper is {state}."
+    if state == "error" and again:
+        why = (
+            "The board was still shut down. After it loses power or its USB link, the first restart often only "
+            f"reconnects it and a second one resets it. {why}"
+        )
+    STORE.add(
+        Event(
+            printer,
+            "firmware_restart_failed",
+            "warning",
+            f"Klipper did not come back after the restart ({state}): {why}",
+            {"klippy": state, "state_message": message[:500]},
+        )
+    )
+    if not HA:
+        return
+    title = f"{printer}: the restart did not bring Klipper back"
+    if again:
+        await HA.notify_actionable(
+            title,
+            why,
+            [(f"PRINT_WARDEN_RESTART_{printer}", "Restart firmware")],
+            tag=restart_tag(printer),
+        )
+    else:
+        await HA.alert(printer, "warning", title, why)
 
 
 async def print_control(job_id: str, action: str, who: str) -> dict[str, Any]:
@@ -3063,7 +3154,7 @@ async def status_data() -> dict[str, Any]:
                 "blocked": bool(j.get("slice_blockers")),
                 "name": j["name"],
                 "material": j["material"],
-                "est_seconds": _corrected_est(j),
+                "est_seconds": _total_est(j),
             }
             for j in JOBS.queue(n)
         ]
@@ -3074,7 +3165,7 @@ async def status_data() -> dict[str, Any]:
         )
         p["bed_since"] = BED.state(n)["since"]
         p["down_since"] = _down_since(n, time.time())
-        last = CONFIGS.last_change(n)
+        last = CONFIGS.last_change(n, _w(n).p.config_ignore)
         p["config_changed"] = (
             last if last and time.time() - last["at"] < CONFIG_RECENT_S else None
         )
@@ -4052,13 +4143,13 @@ async def _week_plan(now: float) -> dict[str, list[dict[str, Any]]]:
             {
                 "id": j["id"],
                 "name": j["name"],
-                "est_s": _corrected_est(j),
+                "est_s": _total_est(j),
                 "offered": True,
             }
             for j in JOBS.list(n, 5, ("awaiting_approval",))
         ]
         + [
-            {"id": j["id"], "name": j["name"], "est_s": _corrected_est(j)}
+            {"id": j["id"], "name": j["name"], "est_s": _total_est(j)}
             for j in JOBS.queue(n)
             if j["offer"]
         ]
@@ -4116,7 +4207,10 @@ def _print_left_s(name: str) -> float | None:
     elapsed = (st.get("print_duration_min") or 0) * 60
     pct = st.get("progress_pct") or 0
     if active and active.get("est_seconds"):
-        return max(0.0, _corrected_est(active) - elapsed)
+        prep = 0.0
+        if not elapsed and active.get("started_at"):  # still heating or probing
+            prep = max(0.0, _prep_s(name) - (time.time() - active["started_at"]))
+        return max(0.0, _corrected_est(active) - elapsed) + prep
     return elapsed * (100 - pct) / pct if pct > 5 else None
 
 
@@ -4370,10 +4464,14 @@ async def config_history(
 ) -> dict[str, Any]:
     """Read-only: the versions of a printer's Klipper config files the warden has recorded, newest first, with the
     lines each added and removed. `path` narrows to one file (as Moonraker names it, e.g. `printer.cfg`). The warden
-    records the `*.cfg` files after every Klipper restart and hourly; pass a `version` to `config_diff` to see it."""
-    _w(printer)
-    versions = CONFIGS.history(printer, path, max(1, min(limit, 200)))
-    files = sorted(p for p, v in CONFIGS.latest(printer).items() if not v["gone"])
+    records the `*.cfg` files (not those in the printer's `config_ignore`) after every Klipper restart and hourly; pass a `version` to `config_diff` to see it."""
+    ignore = _w(printer).p.config_ignore
+    versions = CONFIGS.history(printer, path, max(1, min(limit, 200)), ignore)
+    files = sorted(
+        p
+        for p, v in CONFIGS.latest(printer).items()
+        if not v["gone"] and not confhist.ignored(p, ignore)
+    )
     return {
         "printer": printer,
         "files": files,
@@ -4669,9 +4767,22 @@ def _down_since(n: str, now: float) -> float | None:
 
 def _restartable(n: str) -> bool:
     active = JOBS.find_active(n)
-    return _w(n).status().get("klippy") == "shutdown" and not (
+    st = _w(n).status()
+    return rules.restart_helps(st.get("klippy"), st.get("klippy_message")) and not (
         active and active["state"] == "printing"
     )
+
+
+def _shutdown_min_temp(n: str, now: float) -> float | None:
+    """The heater's min_temp from what Klipper says now, else (after a failed restart) from its last shutdown."""
+    low = rules.min_temp(_w(n).status().get("klippy_message") or "")
+    if low is not None:
+        return low
+    for ev in STORE.query(n, since=now - DOWN_LOOKBACK_S, limit=500):
+        if ev["kind"] == "klippy_shutdown":
+            data = ev.get("data") or {}
+            return rules.min_temp(data.get("state_message") or ev["message"])
+    return None
 
 
 async def down_nudges(now: float | None = None) -> int:
@@ -4697,7 +4808,7 @@ async def down_nudges(now: float | None = None) -> int:
         restart = _restartable(n)
         room = await w.room_c()
         actions = [(f"PRINT_WARDEN_RESTART_{n}", "Restart firmware")]
-        low = rules.min_temp(st.get("klippy_message") or "")
+        low = _shutdown_min_temp(n, now)
         if (
             sd
             and sd["cause"] == "cold_room"

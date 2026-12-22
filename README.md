@@ -59,7 +59,9 @@ discovered from Moonraker's object list on each (re)subscribe:
   idle printer is a **cold room** (an unheated house in winter), not a wiring fault: a warning that says to lower
   `min_temp` in printer.cfg or warm the room. A shutdown with no print running carries a **Restart firmware** button
   (FIRMWARE_RESTART through Moonraker, only while Klipper is still shut down and nothing prints); the prompt is
-  withdrawn once Klipper is ready. With a `room_sensor` (a Home Assistant temperature sensor in the printer's room,
+  withdrawn once Klipper is ready. Up to a minute after a tap the warden says whether Klipper came back or why not,
+  with the button again when another restart may help: a board that lost power often needs two. One tap is one
+  restart. With a `room_sensor` (a Home Assistant temperature sensor in the printer's room,
   °C or °F) a cold-room warning says how cold the room is, and once it reads 3 °C above the heater's `min_temp` the
   phone gets one "the room is warm now" prompt with the same Restart button.
 - **A printer that stays down** (Klipper shut down or disconnected, or Moonraker unreachable) for 12 hours is raised
@@ -150,7 +152,9 @@ their kinds for homelab-helper. Nothing on the printer is changed.
 
 **Klipper config history.** After every Klipper restart, and hourly, the warden reads each printer's `*.cfg` files
 through Moonraker and keeps every version that changed (50 per file, in `config.db`). `moonraker.conf`, hidden paths
-and Klipper's own `SAVE_CONFIG` backups are not kept. A change logs a `config_changed` event ("printer.cfg (+2 −1)"),
+and Klipper's own `SAVE_CONFIG` backups are not kept. Nor are the files in the printer's `config_ignore`, a list of
+names or globs: by default `saved_variables.cfg`, which macros rewrite during prints (`config_ignore: []` keeps
+everything). A change logs a `config_changed` event ("printer.cfg (+2 −1)"),
 the status page shows the latest change for a week, and a print that ends in an error names the files changed since
 the printer's last good print. `config_history(printer)` lists the versions, and `config_diff(printer, version)` shows
 one as a diff. It is read-only: nothing on the printer is changed.
@@ -234,7 +238,12 @@ Upkeep runs hourly and sends each finding to the phone at most once a day, outsi
 
 Each printer's ETA correction is the median actual/estimate ratio of its last 20 completed prints (once there are 3,
 clamped to 0.5–2×). It is applied wherever an estimate is used: routing, `finish_window`, notifications and
-`est_human` ("1h 12m (Orca 1h 0m)").
+`est_human` ("1h 12m + 0h 10m prep (Orca 1h 0m)").
+
+The prep is what a print takes besides printing: heating, homing, probing and purging. It is the median of the same
+20 prints' start-to-finish time less their print time (once there are 3; gaps over an hour are pauses and do not
+count). It is added to finish times, `finish_window`, queue, batch and week plans, and the choice of printer.
+`printer_stats` shows both per printer, as `eta_correction` and `prep_s`.
 
 With `home_assistant.publish_entities` (default on) the warden keeps `sensor.print_warden_<printer>_{state, progress,
 finish, queue, bed, material}` up to date through HA's REST states API, using the token it already has: changes every
