@@ -943,6 +943,32 @@ reminders never read the plug, and the plug itself read `init`, which counted as
 
 Done when: wyolax1 idles for a week with no Klipper reminder, and its plug problem was raised once.
 
+## Phase 79 — Spool weights that are checked ✅ (build)
+
+garagex4's white PETG ran out with 325 g still counted. It was entered as 1,000 g, as labelled, and never weighed.
+
+- ✅ `swap_spool` with a new, never weighed spool asks for a scale reading on the phone, or "Full, as labelled".
+- ✅ `weigh_spool` on a new spool works out the empty spool's weight from the net weight; a reading too light for that is
+  refused as short, and one with a known empty weight says how much the spool really holds.
+- ✅ `retire_spool` flags a spool that still had 50 g or more counted.
+
+Open: prints started outside the warden, and the rest of a print after a mid-print swap, still do not come off the
+right spool.
+
+Done when: a new spool is weighed on loading and retires with under 50 g counted.
+
+## Phase 80 — Low-spool alert ✅ (build)
+
+The same spool's end was tied on, so the runout switch kept seeing filament and the print carried on with none.
+
+- ✅ One alert per print once the loaded spool is down to `upkeep.low_spool_g` (30 g) by count, with **Pause print**. The
+  tap is bound to that print; Resume and Cancel follow. No MCP tool pauses.
+- ✅ A print needs 10 % or 10 g to spare, whichever is more, for the tied end and the filament path.
+
+It is only as good as the count. A tangle, or a wrong count, needs a filament motion sensor.
+
+Done when: a spool runs low during a real print and the alert comes before the filament stops.
+
 ## Proposed, not scheduled
 
 - **A Bambu Lab backend**: a printer-link seam so a Bambu printer runs under the same start rules, bed check and

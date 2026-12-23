@@ -1902,7 +1902,7 @@ async def _on_ha_action(
 ) -> str | None:
     """One tap, from the phone or the web inbox (`via` says which, in the job log). The prompt it answers leaves the
     inbox; answered in the inbox, it is withdrawn from the phone too. The answer is kept for the inbox's Recent list.
-    Returns why a start, cancel or resume was refused, or the error, for the inbox to show."""
+    Returns why a start, cancel, pause or resume was refused, or the error, for the inbox to show."""
     prompts = inbox.answered(JOBS, action)
     if via != "phone tap" and HA:
         for p in prompts:
@@ -1962,7 +1962,6 @@ async def _handle_action(action: str, data: dict[str, Any], via: str) -> str | N
                 job_id, gross, "phone reply" if via == "phone tap" else via
             )
             if HA:
-                await HA.clear_notification(_upkeep_tag(f"weigh:{job_id}"))
                 await HA.alert(
                     res.get("printer") or "warden",
                     "warning" if res["flag"] else "info",
@@ -1970,6 +1969,11 @@ async def _handle_action(action: str, data: dict[str, Any], via: str) -> str | N
                     f"{res['remaining_g']:.0f} g left (counted {res['counted_g']:.0f} g)."
                     + (f" {res['flag']}" if res["flag"] else ""),
                 )
+        elif verb == "WEIGHTOK":
+            sid = int(job_id)
+            JOBS.kv_set(f"weight_ok:{sid}", json.dumps({"t": time.time(), "by": via}))
+            if HA:
+                await HA.clear_notification(_upkeep_tag(f"weigh:{sid}"))
         elif verb == "REPRINT":
             await reprint(job_id, via)
             if HA:
@@ -2004,7 +2008,7 @@ async def _handle_action(action: str, data: dict[str, Any], via: str) -> str | N
                     await HA.clear_notification(f"print_warden_validate_{pid}")
         elif verb == "RESTART":
             await restart_firmware(job_id, via)
-        elif verb in ("CANCEL", "RESUME"):
+        elif verb in ("CANCEL", "PAUSE", "RESUME"):
             res = await print_control(job_id, verb.lower(), via)
             if not res["done"]:
                 if HA:
@@ -2034,7 +2038,9 @@ _LABELS = {
     "MAINT": "Done",
     "DRIED": "Dried",
     "WEIGH": "Weighed",
+    "WEIGHTOK": "As labelled",
     "CANCEL": "Cancel",
+    "PAUSE": "Pause",
     "RESUME": "Resume",
     "RESTART": "Restart firmware",
 }
@@ -2049,7 +2055,7 @@ def _label(verb: str, arg: str) -> str:
 
 def _undo_why(e: dict[str, Any]) -> str | None:
     """Why an answer can no longer be undone, or None when it can. Only Skip, an outcome label and Bed cleared have
-    an undo; Start, Cancel and Resume acted on the printer."""
+    an undo; Start, Cancel, Pause and Resume acted on the printer."""
     if e.get("undone_at"):
         return "already undone"
     if e.get("refused"):
@@ -2079,7 +2085,11 @@ def _undo_why(e: dict[str, Any]) -> str | None:
             return "a print has started since" if started else None
     except (KeyError, ValueError):
         return "the job is gone"
-    return "can't be undone" if verb in ("START", "CANCEL", "RESUME", "RESTART") else ""
+    return (
+        "can't be undone"
+        if verb in ("START", "CANCEL", "PAUSE", "RESUME", "RESTART")
+        else ""
+    )
 
 
 async def _undo(e: dict[str, Any], via: str) -> None:
@@ -2426,18 +2436,24 @@ async def weigh_spool(
     """Record a scale reading for a spool (code S12 or id): remaining = gross − the empty spool's weight, written to
     Spoolman. Also compares what the warden counted as used since the last weigh-in with what the scale says, and
     flags a drift over 5 % (wrong density or diameter, or loads and purges done by hand). `empty_g` sets the empty
-    spool's weight when Spoolman has none."""
+    spool's weight when Spoolman has none; without it, a new spool's is worked out from its net weight, and a reading
+    too light for that is refused as a short spool."""
     sm = _spoolman()
     sid = spools.parse_code(spool)
     raw = await sm.raw_spool(sid)
     empty = empty_g or spools.empty_weight(raw)
+    last = JOBS.kv_get(f"weighed:{sid}")
+    new = not last and spools.unused(raw)
+    if not empty and new:
+        empty = empty_g = spools.implied_empty(
+            spools.code(sid), float(gross_g), float(raw["remaining_weight"])
+        )
     if not empty:
         raise ValueError(
             f"Spoolman has no empty-spool weight for {spools.code(sid)}: weigh an empty spool of this kind and pass empty_g"
         )
     measured = max(0.0, float(gross_g) - empty)
     counted = float(raw.get("remaining_weight") or 0)
-    last = JOBS.kv_get(f"weighed:{sid}")
     reference = (
         float(json.loads(last)["g"])
         if last
@@ -2448,6 +2464,8 @@ async def weigh_spool(
         )
     )
     d = spools.drift(reference, counted, measured)
+    if new:  # nothing counted yet: a difference is the spool's, not the counting's
+        d.update(drift_pct=None, flag=spools.short_flag(reference, measured))
     fields: dict[str, Any] = {"remaining_weight": measured}
     if empty_g:
         fields["spool_weight"] = empty_g
@@ -2457,6 +2475,8 @@ async def weigh_spool(
         json.dumps({"t": time.time(), "g": measured, "by": weighed_by}),
     )
     JOBS.kv_set(f"upkeep_alerted:weigh:{sid}", "0")
+    if HA:
+        await HA.clear_notification(_upkeep_tag(f"weigh:{sid}"))
     STORE.add(
         Event(
             _printer_of(sid) or "warden",
@@ -2478,13 +2498,37 @@ async def weigh_spool(
     }
 
 
+async def _weight_prompt(printer: str, sid: int) -> str | None:
+    """A new spool going on with a net weight nobody has checked: ask for a scale reading, or the operator's word
+    that it is full. Returns the warning, or None when it was weighed, confirmed or already printed from."""
+    if JOBS.kv_get(f"weighed:{sid}") or JOBS.kv_get(f"weight_ok:{sid}"):
+        return None
+    raw = await _spoolman().raw_spool(sid)
+    if not spools.unused(raw):
+        return None
+    code, net = spools.code(sid), float(raw["remaining_weight"])
+    if HA:
+        await HA.notify_actionable(
+            f"Weigh {code} before its first print",
+            f"It is entered as {net:.0f} g, which nobody has checked. Reply with what the scale reads, spool "
+            "included (grams), or confirm it is full.",
+            [
+                (f"PRINT_WARDEN_WEIGH_{sid}", "Enter grams", "textInput"),
+                (f"PRINT_WARDEN_WEIGHTOK_{sid}", "Full, as labelled"),
+            ],
+            tag=_upkeep_tag(f"weigh:{sid}"),
+        )
+    return f"{code}'s {net:.0f} g is as entered, not weighed: weigh it (weigh_spool) so the count starts right"
+
+
 @mcp.tool()
 async def swap_spool(
     printer: str, spool: str, swapped_by: str, outgoing_gross_g: float | None = None
 ) -> dict[str, Any]:
     """Put a spool (code S12 or id) on a printer: the outgoing spool is weighed first when `outgoing_gross_g` is
     given, the new one becomes active, and the result says whether it suits the printer's queue (material, grams)
-    and whether it is due for drying. The queue is then offered again."""
+    and whether it is due for drying. A spool whose weight was never checked gets a warning and a phone prompt for a
+    scale reading. The queue is then offered again."""
     sm = _spoolman()
     w = _w(printer)
     sid = spools.parse_code(spool)
@@ -2501,6 +2545,8 @@ async def swap_spool(
         (time.time() - opened) / 86400 if opened else None,
         CFG.upkeep.dry_after_days.get(new["material"]),
     )
+    if ask := await _weight_prompt(printer, sid):
+        out["warnings"].append(ask)
     JOBS.kv_set(
         f"swapped:{printer}",
         json.dumps({"t": time.time(), "from": old, "to": sid, "by": swapped_by}),
@@ -2552,22 +2598,33 @@ async def price_spool(spool: str, price: float, priced_by: str) -> dict[str, Any
 
 @mcp.tool()
 async def retire_spool(spool: str, retired_by: str) -> dict[str, Any]:
-    """Archive an empty spool in Spoolman (it leaves stock and reorder counts) and unload it from any printer."""
+    """Archive an empty spool in Spoolman (it leaves stock and reorder counts) and unload it from any printer.
+    `flag` says so when it still had 50 g or more counted, since its start weight or the counting was then wrong."""
     sm = _spoolman()
     sid = spools.parse_code(spool)
     summary = await sm.update_spool(sid, {"archived": True})
+    counted = summary.get("remaining_g")
+    flag = spools.leftover_flag(spools.code(sid), counted)
     if printer := _printer_of(sid):
         JOBS.kv_delete(f"active_spool:{printer}")
     STORE.add(
         Event(
             printer or "warden",
             "spool_retired",
-            "info",
-            f"{spools.code(sid)} retired ({retired_by})",
+            "warning" if flag else "info",
+            f"{spools.code(sid)} retired ({retired_by})"
+            + (f": {flag}" if flag else ""),
+            {"spool_id": sid, "counted_left_g": counted},
             alert=False,
         )
     )
-    return {"code": spools.code(sid), "unloaded_from": printer, "spool": summary}
+    return {
+        "code": spools.code(sid),
+        "unloaded_from": printer,
+        "counted_left_g": counted,
+        "flag": flag,
+        "spool": summary,
+    }
 
 
 REPRINT_FIELDS = (
@@ -2754,7 +2811,7 @@ async def _restart_followup(printer: str) -> None:
 
 
 async def print_control(job_id: str, action: str, who: str) -> dict[str, Any]:
-    """Cancel or resume a running print for an operator's tap. The button names a job; the job must still be the one
+    """Cancel, pause or resume a running print for an operator's tap. The button names a job; the job must still be the one
     printing (same file on the printer), so a stale button from an earlier print cannot touch the current one."""
     job = JOBS.get(job_id)
     w = _w(job["printer"])
@@ -2766,6 +2823,8 @@ async def print_control(job_id: str, action: str, who: str) -> dict[str, Any]:
         why = f"the printer is running {st.get('filename') or 'nothing'}, not {job['name']}"
     elif action == "cancel" and st.get("state") not in ("printing", "paused"):
         why = f"printer is {st.get('state')}"
+    elif action == "pause" and st.get("state") != "printing":
+        why = f"printer is {st.get('state')}, not printing"
     elif action == "resume" and st.get("state") != "paused":
         why = f"printer is {st.get('state')}, not paused"
     if why:
@@ -2773,6 +2832,8 @@ async def print_control(job_id: str, action: str, who: str) -> dict[str, Any]:
         return {"done": False, "why": why}
     if action == "cancel":
         await moonraker.cancel_print(w.p.moonraker)
+    elif action == "pause":
+        await moonraker.pause_print(w.p.moonraker)
     else:
         await moonraker.resume_print(w.p.moonraker)
     JOBS.note(job_id, f"{action} sent ({who})")
@@ -2786,8 +2847,10 @@ async def print_control(job_id: str, action: str, who: str) -> dict[str, Any]:
         )
     )
     if HA:
-        for tag in ("fl", "pause"):
+        for tag in ("fl", "pause", "spool"):
             await HA.clear_notification(f"print_warden_{tag}_{job_id}")
+    if action == "pause":
+        await w.paused_by_tap(job, who)
     return {"done": True, "why": None}
 
 
@@ -3691,6 +3754,7 @@ _LIVE = {
     "START": ("awaiting_approval",),
     "FIRSTLAYER": ("printing", "paused"),
     "CANCEL": ("printing", "paused"),
+    "PAUSE": ("printing",),
     "RESUME": ("printing", "paused"),
 }
 """A prompt with one of these verbs is stale once its job has left these states."""
@@ -3953,7 +4017,9 @@ async def spools_page(request: Request) -> HTMLResponse:
                 )
             elif action == "retire":
                 r = await retire_spool(f["spool"], who)
-                message = f"{r['code']} retired."
+                message = f"{r['code']} retired." + (
+                    f" {r['flag']}." if r["flag"] else ""
+                )
             else:
                 raise ValueError(f"unknown action {action!r}")
         except PermissionError as e:

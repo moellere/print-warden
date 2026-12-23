@@ -233,6 +233,7 @@ The `action` of every button the warden sends is `PRINT_WARDEN_<VERB>_<argument>
 | `FIRSTLAYER` |
 | `OUTCOME` |
 | `WEIGH` |
+| `WEIGHTOK` |
 | `REPRINT` |
 | `CALIB` |
 | `MAINT` |
@@ -240,6 +241,7 @@ The `action` of every button the warden sends is `PRINT_WARDEN_<VERB>_<argument>
 | `VALIDATE` |
 | `RESTART` |
 | `CANCEL` |
+| `PAUSE` |
 | `RESUME` |
 
 Notification titles and wording are internal.

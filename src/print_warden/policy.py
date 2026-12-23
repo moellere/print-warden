@@ -12,6 +12,8 @@ if TYPE_CHECKING:
 # ready, the printer is idle (a shutdown is Klipper's own state, checked separately).
 IDLE_STATES = {"standby", "complete", "cancelled", "error", None}
 SPOOL_MARGIN = 1.1
+SPOOL_TAIL_G = 10.0
+"""Filament that never reaches the nozzle: the end tied to the spool, and what is between spool and extruder."""
 
 
 def can_start(
@@ -55,10 +57,10 @@ def can_start(
     if (
         spool_remaining_g is not None
         and need
-        and spool_remaining_g < need * SPOOL_MARGIN
+        and spool_remaining_g < (want := max(need * SPOOL_MARGIN, need + SPOOL_TAIL_G))
     ):
         reasons.append(
-            f"spool has {spool_remaining_g:.0f} g left, job needs {need:.0f} g (+{SPOOL_MARGIN - 1:.0%} margin)"
+            f"spool has {spool_remaining_g:.0f} g left, job needs {need:.0f} g and {want - need:.0f} g spare"
         )
     return (not reasons, reasons)
 
