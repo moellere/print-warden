@@ -1,8 +1,9 @@
 # Changelog
 
-## Unreleased
+## 0.31.0
 
-**Upgrade notes:** no config changes are needed. Small prints now need 10 g to spare on the spool to start. Low-spool
+Since 0.30.1: a new spool's weight is checked when it is loaded, and a print that has nearly emptied its spool sends an
+alert with a Pause button. **Upgrade notes:** no config changes are needed. Small prints now need 10 g to spare on the spool to start. Low-spool
 alerts are on at 30 g; `upkeep: {low_spool_g: 0}` turns them off.
 
 - **Spool weights that are checked** (Phase 79): loading a new spool that was never weighed asks for a scale reading.
