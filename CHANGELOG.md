@@ -1,8 +1,9 @@
 # Changelog
 
-## Unreleased
+## 0.32.0
 
-**Upgrade notes:** no config changes are needed. Prints started from Mainsail now come off the loaded spool; if something else
+Since 0.31.0: heaters are confirmed off after a cancel, cancelled prints record their real time and filament, and filament
+comes off the right spool when it is changed during a print. **Upgrade notes:** no config changes are needed. Prints started from Mainsail now come off the loaded spool; if something else
 already deducts them, set `track_spool_usage: false` on that printer. At the first connection, failed jobs of the last
 30 days that recorded no filament are corrected from the printer's history and charged to their spool, unless it was
 weighed or retired since.
