@@ -532,6 +532,7 @@ Access:
 | `/ha/action` | `?secret=$HA_ACTION_SECRET`; disabled if unset |
 | `/files/{snapshots,timelapse,jobs}/…` | open, so the phone can load notification images; databases and uploaded models are never served |
 | `/healthz` | open |
+| `/` | open; only redirects to `/status` |
 
 **ntfy (optional).** With an `ntfy:` section, every prompt also goes to an ntfy topic, or only there with
 `only: true`. Its buttons work like the phone's: each carries a one-time token signed with a secret only the warden

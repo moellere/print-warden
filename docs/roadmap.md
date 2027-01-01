@@ -1004,6 +1004,12 @@ Open: a print started outside the warden that ends while the warden is off is no
 
 Done when: a spool is changed during a real print and both counts match the scale.
 
+## Phase 84 — The bare address opens the status page ✅ (build)
+
+- ✅ `/` redirects to `/status`, which still asks for the token or sign-in; a `?token=` is kept.
+
+Done when: opening the warden's address with no path shows the status page.
+
 ## Proposed, not scheduled
 
 - **A Bambu Lab backend**: a printer-link seam so a Bambu printer runs under the same start rules, bed check and

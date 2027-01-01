@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+**Upgrade notes:** none.
+
+- **The bare address opens the status page** (Phase 84): `http://<warden>:8710/` used to answer "not found".
+
 ## 0.32.0
 
 Since 0.31.0: heaters are confirmed off after a cancel, cancelled prints record their real time and filament, and filament

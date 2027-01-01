@@ -258,6 +258,9 @@ def test_pages_on_the_public_hostname_need_an_operator_sign_in():
     from urllib.parse import parse_qs, urlsplit
 
     c, exchanged = _pages_client(("print-operators",))
+    assert (
+        c.get("/").text == "local"
+    )  # only redirects to /status, which needs the session
     r = c.get("/inbox?x=1")
     assert r.status_code == 303 and r.headers["location"].startswith(
         "https://id.example.com/authorize?"

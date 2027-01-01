@@ -899,6 +899,15 @@ async def test_calibration_tower_flow(monkeypatch, clean_queues):
     assert "flow 0.931" in note
 
 
+def test_the_bare_address_leads_to_the_status_page(client):
+    r = client.get("/", follow_redirects=False)
+    assert (r.status_code, r.headers["location"]) == (303, "/status")
+    assert client.get("/").status_code == 401  # /status still checks
+    page = client.get("/?token=test-token")
+    assert page.status_code == 200 and page.url.path == "/status"
+    assert client.post("/").status_code != 200
+
+
 def test_status_page_is_token_guarded_and_escaped(client, clean_queues):
     assert client.get("/status").status_code == 401
     _ready_printer("testp")

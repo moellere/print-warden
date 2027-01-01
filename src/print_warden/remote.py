@@ -390,7 +390,10 @@ class RemoteGate:
         if path == CALLBACK:
             await (await self.login.callback(request))(scope, receive, send)
             return
-        if path == "/ntfy/tap":
+        if path in (
+            "/",
+            "/ntfy/tap",
+        ):  # "/" only leads to /status, which needs the session
             await self.local(scope, receive, send)
             return
         page = path.startswith("/files/") or any(
