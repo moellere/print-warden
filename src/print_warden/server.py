@@ -4025,6 +4025,12 @@ async def _spools_data() -> dict[str, Any]:
     }
 
 
+async def home(request: Request) -> RedirectResponse:
+    """The bare address leads to the status page, which does its own access check. A `?token=` goes along."""
+    query = request.url.query
+    return RedirectResponse("/status" + (f"?{query}" if query else ""), status_code=303)
+
+
 async def spools_page(request: Request) -> HTMLResponse:
     token = request.query_params.get("token")
     csrf = stage.csrf_token(CFG.api_token)
@@ -5176,6 +5182,7 @@ class TokenAuth:
     and sign-in check the operator themselves: the token alone never answers a prompt."""
 
     OPEN = (
+        "/",
         "/healthz",
         "/obico/webhook",
         "/ha/action",
@@ -5274,6 +5281,7 @@ for _d in PUBLIC_DIRS:
 # phone fetches notification images by URL.
 app = Starlette(
     routes=[
+        Route("/", home),
         Route("/healthz", health),
         Route("/status", status_page),
         Route("/health", health_page),

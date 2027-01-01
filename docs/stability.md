@@ -118,6 +118,7 @@ Names and argument names; `?` marks an optional argument. Result fields are only
 | `/mcp` | MCP, Streamable HTTP |
 | `/upload` | model upload (multipart `file`) |
 | `/upload/<link>` | one model file to a one-time link from `request_upload` (PUT, the file as the body; no token) |
+| `/` | redirects to `/status` |
 | `/status` | the status page |
 | `/health` | the health page (the facts of `/healthz`, for a person) |
 | `/history` | past prints with filters; label and reprint (POST, operator sign-in only) |
