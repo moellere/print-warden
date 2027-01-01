@@ -76,6 +76,7 @@ Names and argument names; `?` marks an optional argument. Result fields are only
 | `model_history` | `model` |
 | `model_page` | `url` |
 | `move_job` | `job_id`, `position` |
+| `move_spool_use` | `from_spool`, `to_spool`, `grams`, `moved_by` |
 | `offer_next` | `printer` |
 | `operator_answer` | `prompt_id` |
 | `plan_week` | — |

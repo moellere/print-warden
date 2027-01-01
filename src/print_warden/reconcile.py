@@ -51,3 +51,22 @@ def decide(
         None,
         None,
     )
+
+
+def uncounted(
+    jobs: list[dict[str, Any]], history: list[dict[str, Any]]
+) -> list[tuple[dict[str, Any], float, float | None]]:
+    """(job, filament_used_mm, print_duration_s) for the jobs whose print in Moonraker's history (same file, started
+    within two minutes) did use filament."""
+    out = []
+    for j in jobs:
+        for h in history:
+            if (
+                h.get("filename") == j.get("remote_name")
+                and abs(float(h.get("start_time") or 0) - float(j["started_at"])) <= 120
+                and h.get("status") in HISTORY_FAILED
+                and h.get("filament_used")
+            ):
+                out.append((j, float(h["filament_used"]), h.get("print_duration")))
+                break
+    return out

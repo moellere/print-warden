@@ -106,6 +106,13 @@ def span(seconds: float) -> str:
     return f"{max(seconds, 0):.0f} s" if seconds < 90 else ago(seconds)
 
 
+def took(seconds: float) -> str:
+    """How long a print ran: `45 s`, `34 min` or `1.5 h`."""
+    if seconds < 90:
+        return f"{max(seconds, 0):.0f} s"
+    return f"{seconds / 60:.0f} min" if seconds < 3600 else f"{seconds / 3600:.1f} h"
+
+
 def classify_shutdown(message: str) -> tuple[str, str]:
     low = message.lower()
     for needle, cause, hint in SHUTDOWN_CAUSES:
@@ -160,6 +167,10 @@ class RuleEngine:
         self.prev_state: str | None = None
         self.prev_filename = ""
         """The file of the print in progress: some printers clear it when they cancel (see `evaluate`)."""
+        self.last_use = (0.0, 0.0)
+        """Print time (s) and filament (mm) of the print in progress, kept for a printer that zeroes them on cancel."""
+        self.use_reported = False
+        """A shutdown already reported this print's use: whatever state follows must not report it again."""
         self.prev_klippy: str | None = None
         self.prev_layer: int | None = None
         self.heater_since: dict[str, float] = {}
@@ -187,6 +198,23 @@ class RuleEngine:
     ) -> Event:
         return Event(self.printer, kind, severity, message, data, alert=alert)
 
+    def _note_use(self, ps: dict[str, Any]) -> None:
+        dur, used = self.last_use
+        self.last_use = (
+            max(dur, float(ps.get("print_duration") or 0)),
+            max(used, float(ps.get("filament_used") or 0)),
+        )
+
+    def _shutdown_use(self, state: str | None) -> dict[str, Any]:
+        """What the print a shutdown ended had used (nothing when idle: that print was already reported)."""
+        if state not in ("printing", "paused") or self.use_reported:
+            return {}
+        self.use_reported = True
+        return {
+            "print_duration": self.last_use[0],
+            "filament_used_mm": self.last_use[1],
+        }
+
     def evaluate(
         self, st: dict[str, Any], signal: str | None, now: float | None = None
     ) -> list[Event]:
@@ -195,6 +223,12 @@ class RuleEngine:
         ps = st.get("print_stats", {})
         state = ps.get("state")
         fn = ps.get("filename") or ""
+        if state in ("printing", "paused") and self.prev_state in (
+            "printing",
+            "paused",
+            None,
+        ):
+            self._note_use(ps)
 
         if signal == "transport_lost":
             # Reconnects usually succeed within seconds; alert only once the outage has lasted.
@@ -256,6 +290,7 @@ class RuleEngine:
                     f"Klipper shutdown ({cause.replace('_', ' ')}): {hint}. {msg[:200]}",
                     cause=cause,
                     state_message=msg[:500],
+                    **self._shutdown_use(state),
                 )
             )
         elif signal == "notify_klippy_ready":
@@ -271,6 +306,7 @@ class RuleEngine:
                     self._ev("print_started", "info", f"Started {fn}", filename=fn)
                 )
                 self._reset_job()
+                self._note_use(ps)
             elif state == "paused":
                 out.append(
                     self._ev(
@@ -286,25 +322,29 @@ class RuleEngine:
                     self._ev(
                         kind,
                         sev,
-                        f"{state.capitalize()} {fn} after {dur / 3600:.1f} h: {ps.get('message') or ''}",
+                        f"{state.capitalize()} {fn} after {took(dur)}: {ps.get('message') or ''}",
                         filename=fn,
                         print_duration=dur,
-                        filament_used_mm=ps.get("filament_used"),
+                        filament_used_mm=None
+                        if self.use_reported
+                        else ps.get("filament_used"),
                     )
                 )
             elif state == "standby" and self.prev_state in ("printing", "paused"):
                 # Some printers' CANCEL_PRINT resets the file (SDCARD_RESET_FILE) instead of reporting
-                # "cancelled": the state drops straight to standby with the filename cleared (an Artillery X4).
-                dur = ps.get("print_duration") or 0
+                # "cancelled": the state drops straight to standby with the filename, print time and filament cleared
+                # (an Artillery X4), so what it used is the last reading before that.
+                dur = ps.get("print_duration") or self.last_use[0]
+                used = ps.get("filament_used") or self.last_use[1]
                 was = fn or self.prev_filename
                 out.append(
                     self._ev(
                         "print_cancelled",
                         "warning",
-                        f"Cancelled {was} after {dur / 3600:.1f} h (the printer reset the file)",
+                        f"Cancelled {was} after {took(dur)} (the printer reset the file)",
                         filename=was,
                         print_duration=dur,
-                        filament_used_mm=ps.get("filament_used"),
+                        filament_used_mm=None if self.use_reported else used,
                     )
                 )
         if state in ("printing", "paused") and fn:
@@ -459,6 +499,8 @@ class RuleEngine:
         return self.z_layer or None
 
     def _reset_job(self) -> None:
+        self.last_use = (0.0, 0.0)
+        self.use_reported = False
         self.max_z = -1.0
         self.z_layer = 0
         self.z_last = None

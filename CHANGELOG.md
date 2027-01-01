@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+**Upgrade notes:** no config changes are needed. Prints started from Mainsail now come off the loaded spool; if something else
+already deducts them, set `track_spool_usage: false` on that printer. At the first connection, failed jobs of the last
+30 days that recorded no filament are corrected from the printer's history and charged to their spool, unless it was
+weighed or retired since.
+
+- **Heaters confirmed off after a cancel** (Phase 81): the warden checks that the heater targets read 0 and keeps trying
+  until they do. A failed try alerts with its reason, and an all-clear follows.
+- **Cancelled prints that record what happened** (Phase 82): a printer that clears its counters on cancel (the X4) no
+  longer leaves 0 g and no print time, prints ended by a shutdown record theirs, and a stop button is named as the cause.
+- **Filament off the right spool** (Phase 83): changing spools during a print splits it between them at the last pause, a
+  weigh-in during a print is not charged twice, and prints started from Mainsail are counted. `move_spool_use` (and
+  **Move filament use** on the Spools tab) moves grams counted on the wrong spool.
+
 ## 0.31.0
 
 Since 0.30.1: a new spool's weight is checked when it is loaded, and a print that has nearly emptied its spool sends an

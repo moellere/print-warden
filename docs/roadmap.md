@@ -952,8 +952,7 @@ garagex4's white PETG ran out with 325 g still counted. It was entered as 1,000 
   refused as short, and one with a known empty weight says how much the spool really holds.
 - ✅ `retire_spool` flags a spool that still had 50 g or more counted.
 
-Open: prints started outside the warden, and the rest of a print after a mid-print swap, still do not come off the
-right spool.
+Prints started outside the warden, and the rest of a print after a mid-print swap, followed in Phase 83.
 
 Done when: a new spool is weighed on loading and retires with under 50 g counted.
 
@@ -968,6 +967,42 @@ The same spool's end was tied on, so the runout switch kept seeing filament and 
 It is only as good as the count. A tangle, or a wrong count, needs a filament motion sensor.
 
 Done when: a spool runs low during a real print and the alert comes before the filament stops.
+
+## Phase 81 — Heaters confirmed off after a cancel ✅ (build)
+
+On 24 December garagex4's bed still heated 2 minutes after a cancel. The switch-off got no answer in 30 s, was tried
+once, and the alert gave no reason.
+
+- ✅ `TURN_OFF_HEATERS` is repeated every 30 s until the targets read 0, through a lost connection and a warden restart.
+- ✅ The critical alert has the reason and repeats every 10 minutes; an all-clear follows, in quiet hours too.
+- ✅ A new print or a Klipper shutdown ends it; a start being tried only holds it.
+
+Done when: a cancel on garagex4 ends with its targets at 0, and a failed first try is followed by an all-clear.
+
+## Phase 82 — Cancelled prints that record what happened ✅ (build)
+
+The X4 zeroes its counters when it cancels, so cancelled prints were recorded as 0 g after 0.0 h.
+
+- ✅ The last reading before the reset is used; checked against the real garagex4 cancel recording.
+- ✅ A print ended by a Klipper shutdown records its time and filament.
+- ✅ A shutdown within 5 s of a cancel (a stop button) is that job's `failure_cause`.
+- ✅ Failed jobs of the last 30 days with no filament are corrected from Moonraker's history, at the next connection.
+  Their spool is charged unless it was weighed or retired since.
+
+Done when: the December cancels show their real time and grams, and the next one does without help.
+
+## Phase 83 — Filament off the right spool ✅ (build)
+
+44 g of blue PETG was charged to the white spool that had run out.
+
+- ✅ A spool change during a print splits it at the last pause, in Spoolman, the job's cost and the low-spool alert.
+- ✅ A weigh-in during a print is not charged again when it ends.
+- ✅ Prints started from Mainsail come off the loaded spool.
+- ✅ `move_spool_use`, and a form on `/spools`, correct a print counted on the wrong spool.
+
+Open: a print started outside the warden that ends while the warden is off is not counted.
+
+Done when: a spool is changed during a real print and both counts match the scale.
 
 ## Proposed, not scheduled
 

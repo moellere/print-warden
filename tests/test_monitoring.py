@@ -280,7 +280,7 @@ def _paused(w, job, state="paused", klippy="ready", targets=(0, 0)):
 
 
 @pytest.fixture
-def mr_calls(monkeypatch):
+def mr_calls(monkeypatch, w):
     calls = []
 
     async def cancel(base):
@@ -288,6 +288,8 @@ def mr_calls(monkeypatch):
 
     async def heaters_off(base):
         calls.append("heaters_off")
+        for h in ("extruder", "heater_bed"):
+            w.mr.state.setdefault(h, {})["target"] = 0
 
     monkeypatch.setattr(watcher_mod.moonraker, "cancel_print", cancel)
     monkeypatch.setattr(watcher_mod.moonraker, "heaters_off", heaters_off)
