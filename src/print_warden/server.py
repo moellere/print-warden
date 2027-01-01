@@ -601,14 +601,20 @@ async def list_spools() -> list[dict[str, Any]]:
 
 @mcp.tool()
 async def set_active_spool(printer: str, spool_id: int) -> dict[str, Any]:
-    """Record which Spoolman spool is physically loaded on a printer. The start policy compares its material to the job."""
+    """Record which Spoolman spool is physically loaded on a printer. The start policy compares its material to the job.
+    During a print, what it used so far comes off the spool that was on (`charged_to_previous`)."""
     _w(printer)
     if not SPOOLMAN:
         raise ValueError("Spoolman is not configured")
     spool = await SPOOLMAN.spool(spool_id)
-    JOBS.kv_set(f"active_spool:{printer}", str(spool_id))
+    charged = await WATCHERS[printer].change_spool(spool_id)
+    _set_loaded(printer, spool)
+    return {"printer": printer, "active_spool": spool, "charged_to_previous": charged}
+
+
+def _set_loaded(printer: str, spool: dict[str, Any]) -> None:
+    JOBS.kv_set(f"active_spool:{printer}", str(spool["id"]))
     JOBS.kv_set(f"loaded_material:{printer}", spool["material"])
-    return {"printer": printer, "active_spool": spool}
 
 
 @mcp.tool()
@@ -1395,7 +1401,7 @@ async def advance_queue(printer: str) -> dict[str, Any]:
         try:
             res = await _start(head["id"], "auto", via_auto=True)
         except httpx.HTTPError as e:
-            res = {"started": False, "blockers": [f"start failed: {e}"]}
+            res = {"started": False, "blockers": [f"start failed: {moonraker.why(e)}"]}
         if res["started"]:
             return {"action": "auto_started", "job_id": head["id"]}
         auto_why = res["blockers"]
@@ -1868,7 +1874,7 @@ async def _start(
                 JOBS.note(job_id, "; ".join(steps))
             await moonraker.start_print(w.p.moonraker, job["remote_name"])
         except httpx.HTTPError as e:
-            JOBS.transition(job_id, "staged", f"start failed: {e}")
+            JOBS.transition(job_id, "staged", f"start failed: {moonraker.why(e)}")
             raise
         job = JOBS.get(job_id)
         if job["state"] != "printing":
@@ -2438,6 +2444,17 @@ async def weigh_spool(
     flags a drift over 5 % (wrong density or diameter, or loads and purges done by hand). `empty_g` sets the empty
     spool's weight when Spoolman has none; without it, a new spool's is worked out from its net weight, and a reading
     too light for that is refused as a short spool."""
+    sid = spools.parse_code(spool)
+    if printer := _printer_of(
+        sid
+    ):  # weighed mid-print: what the print used is in the reading already
+        await WATCHERS[printer].take_so_far(sid)
+    return await _weigh(spool, gross_g, weighed_by, empty_g)
+
+
+async def _weigh(
+    spool: str, gross_g: float, weighed_by: str, empty_g: float | None = None
+) -> dict[str, Any]:
     sm = _spoolman()
     sid = spools.parse_code(spool)
     raw = await sm.raw_spool(sid)
@@ -2528,15 +2545,20 @@ async def swap_spool(
     """Put a spool (code S12 or id) on a printer: the outgoing spool is weighed first when `outgoing_gross_g` is
     given, the new one becomes active, and the result says whether it suits the printer's queue (material, grams)
     and whether it is due for drying. A spool whose weight was never checked gets a warning and a phone prompt for a
-    scale reading. The queue is then offered again."""
+    scale reading. During a print, what it used up to its last pause comes off the outgoing spool and the rest will
+    come off this one (`charged_to_previous`). The queue is then offered again."""
     sm = _spoolman()
     w = _w(printer)
     sid = spools.parse_code(spool)
     out: dict[str, Any] = {"printer": w.p.name}
     old = JOBS.kv_get(f"active_spool:{printer}")
+    new = await sm.spool(sid)
+    out["charged_to_previous"] = await w.change_spool(sid)
     if old and outgoing_gross_g is not None:
-        out["outgoing"] = await weigh_spool(old, outgoing_gross_g, swapped_by)
-    new = (await set_active_spool(printer, sid))["active_spool"]
+        out["outgoing"] = await _weigh(old, outgoing_gross_g, swapped_by)
+        if int(old) == sid:
+            new = out["outgoing"]["spool"]
+    _set_loaded(printer, new)
     opened = _opened_at(new)
     out["active_spool"] = new
     out["warnings"] = spools.swap_checks(
@@ -2597,15 +2619,49 @@ async def price_spool(spool: str, price: float, priced_by: str) -> dict[str, Any
 
 
 @mcp.tool()
+async def move_spool_use(
+    from_spool: str, to_spool: str, grams: float, moved_by: str
+) -> dict[str, Any]:
+    """Correct the books when a print came off the wrong spool: `from_spool` gets `grams` back and `to_spool` loses
+    them. Works on a retired spool too. Refused when it would leave a spool over its net weight or below zero."""
+    sm = _spoolman()
+    a, b = spools.parse_code(from_spool), spools.parse_code(to_spool)
+    if a == b:
+        raise ValueError("give two different spools")
+    source, target = await sm.raw_spool(a), await sm.raw_spool(b)
+    left_a, left_b = spools.moved(source, target, grams)
+    one = await sm.update_spool(a, {"remaining_weight": left_a})
+    try:
+        two = await sm.update_spool(b, {"remaining_weight": left_b})
+    except httpx.HTTPError:
+        await sm.update_spool(a, {"remaining_weight": source["remaining_weight"]})
+        raise
+    STORE.add(
+        Event(
+            _printer_of(b) or "warden",
+            "spool_use_moved",
+            "info",
+            f"{grams:g} g of use moved from {spools.code(a)} ({left_a:.0f} g left) to {spools.code(b)} "
+            f"({left_b:.0f} g left; {moved_by})",
+            {"from": a, "to": b, "grams": grams},
+            alert=False,
+        )
+    )
+    return {"grams": grams, "from": one, "to": two}
+
+
+@mcp.tool()
 async def retire_spool(spool: str, retired_by: str) -> dict[str, Any]:
     """Archive an empty spool in Spoolman (it leaves stock and reorder counts) and unload it from any printer.
     `flag` says so when it still had 50 g or more counted, since its start weight or the counting was then wrong."""
     sm = _spoolman()
     sid = spools.parse_code(spool)
+    if printer := _printer_of(sid):
+        await WATCHERS[printer].take_so_far(sid, at_pause=True)
     summary = await sm.update_spool(sid, {"archived": True})
     counted = summary.get("remaining_g")
     flag = spools.leftover_flag(spools.code(sid), counted)
-    if printer := _printer_of(sid):
+    if printer:
         JOBS.kv_delete(f"active_spool:{printer}")
     STORE.add(
         Event(
@@ -4014,6 +4070,14 @@ async def spools_page(request: Request) -> HTMLResponse:
                 r = await price_spool(f["spool"], float(f["price"]), who)
                 message = (
                     f"{r['code']} priced {r['price']:.2f}; its next prints get a cost."
+                )
+            elif action == "move":
+                r = await move_spool_use(
+                    f["from_spool"], f["to_spool"], float(f["grams"]), who
+                )
+                message = (
+                    f"Moved {r['grams']:g} g of use: {r['from']['code']} now has {r['from']['remaining_g']:.0f} g, "
+                    f"{r['to']['code']} {r['to']['remaining_g']:.0f} g."
                 )
             elif action == "retire":
                 r = await retire_spool(f["spool"], who)

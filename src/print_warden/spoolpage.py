@@ -1,8 +1,8 @@
 """`/spools`: the spool inventory from a browser, behind the same token as `/mcp`, with the forms of `/stage`.
 
 What is loaded where and what is on the shelf (code, name, grams left, last weighed, and "no price" where Spoolman has
-none, since prints on such a spool get no cost), then five forms: register a new spool, weigh one, swap a printer's
-spool, set a spool's price, retire an empty one. Each posts with the page's CSRF token and comes
+none, since prints on such a spool get no cost), then six forms: register a new spool, weigh one, swap a printer's
+spool, set a spool's price, move use counted on the wrong spool, retire an empty one. Each posts with the page's CSRF token and comes
 back to the page with the result. It never touches a print.
 """
 
@@ -84,6 +84,13 @@ def render(
 <div class="row"><label>Spool code<input name="spool" placeholder="S12" required></label>
 <label>Price paid for the spool<input type="number" name="price" step="0.01" min="0.01" required></label></div>
 <button type="submit">Set price</button></form></section>
+<section class="card"><h2>Move filament use</h2>
+<p class="mute">When a print was counted on the wrong spool.</p>
+<form method="post" action="{_action("/spools/move", token)}">{hidden}
+<div class="row"><label>Counted on<input name="from_spool" placeholder="S2" required></label>
+<label>Should be on<input name="to_spool" placeholder="S6" required></label></div>
+<label>Grams<input type="number" name="grams" step="0.1" min="0.1" required></label>
+<button type="submit">Move</button></form></section>
 <section class="card"><h2>Retire an empty spool</h2>
 <form method="post" action="{_action("/spools/retire", token)}">{hidden}
 <label>Spool code<input name="spool" placeholder="S12" required></label>

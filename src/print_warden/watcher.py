@@ -37,13 +37,22 @@ from .events import Event, EventStore
 from .ha import HAClient
 from .jobs import JobStore
 from .moonraker import MoonrakerClient
-from .rules import RuleEngine, with_mains_off
+from .rules import RuleEngine, took, with_mains_off
 from .spoolman import Spoolman
 
 log = logging.getLogger(__name__)
 FINAL_KINDS = ("print_complete", "print_cancelled", "print_error")
 COOL_SCALE = 1.0
 """Scales the cooling grace; the demo runs it faster."""
+COOL_RETRY_S = 30.0
+COOL_CONFIRM_S = 10
+COOL_REALERT_S = 600.0
+COOL_GIVE_UP_S = 3600.0
+"""How long an unreachable printer, or a warden that was off, still gets its heaters switched off on return."""
+SHUTDOWN_AFTER_S = 5.0
+"""A shutdown this soon after a print was cancelled is what ended it."""
+RECOUNT_AFTER_S = 120.0
+RECOUNT_S = 30 * 86400.0
 PAUSE_POLL_S = 30.0
 SPOOL_POLL_S = 60.0
 MAINS_READ_S = 5.0
@@ -138,6 +147,9 @@ class PrinterWatcher:
         self._metering: str | None = None
         self._pause_watch: str | None = None
         self._spool_at = 0.0
+        self._cooling = False
+        self._spool_lock = asyncio.Lock()
+        """Held while a print's filament comes off a spool, so a swap and the end of the print cannot both take it."""
 
     async def run(self) -> None:
         await self.mr.run()
@@ -158,6 +170,8 @@ class PrinterWatcher:
                 log.exception("%s: handling %s", self.p.name, ev.kind)
         if signal == "snapshot":
             await self.reconcile_jobs()
+            await self.recount_jobs()
+            self._resume_cooling()
         self._watch_pause()
         self._watch_spool()
 
@@ -187,25 +201,27 @@ class PrinterWatcher:
             or ps.get("filename") != job["remote_name"]
         ):
             return
-        sid, key = int(job["spool_id"]), f"spool_low:{job['id']}"
-        # another spool was put on during the print: what is left on it is not known from this job
+        sid = int(job["spool_id"])
+        key = f"spool_low:{job['id']}:{sid}"
+        # the spool was unloaded during the print
         if self.jobs.kv_get(f"active_spool:{self.p.name}") != str(sid):
             return
         if self.jobs.kv_get(key) or await self.quiet():
             return
-        used = used_grams(job, float(ps.get("filament_used") or 0))
+        total = float(ps.get("filament_used") or 0)
+        used = used_grams(job, max(0.0, total - self._taken(job["id"])["mm"]))
         try:
             spool = await self.spoolman.spool(sid)
         except (httpx.HTTPError, KeyError, ValueError) as e:
             log.warning("%s spool %s: %s", self.p.name, sid, e)
             return
-        # Spoolman is only told at the end of a print, so this print's use is still to come off
+        # Spoolman is only told at the end of a print (or a swap), so this print's use is still to come off
         if used is None or spool.get("remaining_g") is None:
             return
         left = max(0.0, float(spool["remaining_g"]) - used)
         if left > self.cfg.upkeep.low_spool_g:
             return
-        need = max(0.0, float(job["filament_g"]) - used)
+        need = max(0.0, float(job["filament_g"]) - (used_grams(job, total) or 0))
         self.jobs.kv_set(key, str(time.time()))
         msg = (
             f"About {left:.0f} g left on {spool['code']} by count; {job['name']} needs {need:.0f} g more. If the end is "
@@ -310,6 +326,12 @@ class PrinterWatcher:
         except ValueError as e:
             log.warning("%s job tracking: %s", self.p.name, e)
             job = None
+        if ev.kind == "klippy_shutdown" and job is None:
+            self._blame_shutdown(ev)
+        if ev.kind == "print_started" and self.jobs:
+            self.jobs.kv_delete(f"spool_taken:{self._outside}")
+        elif ev.kind == "print_paused":
+            self._note_pause()
         if self.meter:
             self._meter_event(ev, job)
         frames = self.job_dir
@@ -343,6 +365,8 @@ class PrinterWatcher:
                         frames, job, ev if deferred else None, self.snap_failed
                     )
                 )
+        if job is None and ev.data.get("filament_used_mm"):
+            await self._settle_outside(ev)
         # an idle printer's shutdown (no print settled by it): the alert carries a Restart firmware button instead
         restart = (
             ev.kind == "klippy_shutdown"
@@ -424,12 +448,15 @@ class PrinterWatcher:
         try:
             await moonraker.cancel_print(self.p.moonraker)
         except httpx.HTTPError as e:
-            self.jobs.note(job["id"], f"cancel after {mins:g} min paused failed: {e}")
+            self.jobs.note(
+                job["id"],
+                f"cancel after {mins:g} min paused failed: {moonraker.why(e)}",
+            )
             ev = Event(
                 self.p.name,
                 "print_auto_cancel_failed",
                 "critical",
-                f"{job['name']} has been paused {mins:g} min; cancelling it or switching the heaters off failed ({e})",
+                f"{job['name']} has been paused {mins:g} min; cancelling it or switching the heaters off failed ({moonraker.why(e)})",
                 {"job_id": job["id"]},
                 alert=True,
             )
@@ -451,47 +478,115 @@ class PrinterWatcher:
         self.store.add(ev)
         await self._alert(ev)
 
-    async def _cool_after_failure(self, kind: str) -> None:
-        """A cancelled or failed print leaves the heaters on unless the printer's own macro switched them off; after
+    async def _cool_after_failure(self, kind: str, waited_s: float = 0) -> None:
+        """A cancelled or failed print leaves the heaters on unless the printer's own macro switched them off. After
         the printer's grace (`cool_after_error_s` / `cool_after_cancel_s`), an idle printer still heating gets
-        TURN_OFF_HEATERS. Which of the two cooled it is kept for the Health page."""
+        TURN_OFF_HEATERS, again every `COOL_RETRY_S` until its targets read 0. Survives a warden restart."""
+        if self._cooling:
+            return
+        self._cooling = True
+        key = f"cooling:{self.p.name}"
+        try:
+            if self.jobs:
+                self.jobs.kv_set(
+                    key, json.dumps({"kind": kind, "at": time.time() - waited_s})
+                )
+            await self._cool(kind, waited_s)
+            if self.jobs:
+                self.jobs.kv_delete(key)
+        finally:
+            self._cooling = False
+
+    def _resume_cooling(self) -> None:
+        """Pick up a cool-down the warden was restarted in the middle of."""
+        if self._cooling or not self.jobs:
+            return
+        key = f"cooling:{self.p.name}"
+        if not (raw := self.jobs.kv_get(key)):
+            return
+        left = json.loads(raw)
+        waited = time.time() - float(left["at"])
+        if waited > COOL_GIVE_UP_S:
+            self.jobs.kv_delete(key)
+        else:
+            self._spawn(self._cool_after_failure(left["kind"], waited))
+
+    def _hot(self) -> list[str]:
+        st = self.status()
+        return [n for n in ("extruder", "bed") if float(st[n].get("target") or 0) > 0]
+
+    async def _cool(self, kind: str, waited_s: float) -> None:
         grace = (
             self.p.cool_after_error_s
             if kind == "print_error"
             else self.p.cool_after_cancel_s
         )
-        await asyncio.sleep(grace * COOL_SCALE)
-        st = self.status()
-        if not self.mr.connected or st.get("klippy") != "ready":
-            return
-        if st.get("state") in ("printing", "paused"):
-            return
-        hot = [n for n in ("extruder", "bed") if float(st[n].get("target") or 0) > 0]
-        if not hot:
+        why = "was cancelled" if kind == "print_cancelled" else "stopped with an error"
+        await asyncio.sleep(max(0.0, grace - waited_s) * COOL_SCALE)
+        began, tries, alerted_at, was_hot = time.time(), 0, 0.0, ""
+        while True:
+            st = self.status()
+            if st.get("state") in ("printing", "paused"):
+                return
+            klippy = st.get("klippy")
+            if self.start_lock.locked():
+                pass  # a start is being tried: it prints, which ends this, or it is refused and this goes on
+            elif not self.mr.connected or klippy is None:
+                # nothing can be read or sent; a lost connection has its own alert
+                if time.time() - began > COOL_GIVE_UP_S:
+                    return
+            elif klippy != "ready":
+                return  # a shut down or restarting Klipper has its heaters off
+            elif not (hot := self._hot()):
+                break
+            else:
+                tries += 1
+                was_hot = " and ".join(hot)
+                failed = None
+                try:
+                    await moonraker.heaters_off(self.p.moonraker)
+                except httpx.HTTPError as e:
+                    failed = moonraker.why(e)
+                if await self._targets_zero():
+                    continue
+                if not failed:
+                    failed = "Klipper took the command but the target has not changed"
+                log.warning("%s heaters off, try %d: %s", self.p.name, tries, failed)
+                if time.time() - alerted_at >= COOL_REALERT_S:
+                    again = f" (try {tries})" if tries > 1 else ""
+                    alerted_at = time.time()
+                    ev = Event(
+                        self.p.name,
+                        "heaters_left_on",
+                        "critical",
+                        f"Still heating after the print {why}: {was_hot}. Switching off failed{again}: {failed}. Trying "
+                        f"again every {COOL_RETRY_S:g} s; switch it off at the printer if you can.",
+                        {"tries": tries, "why": failed},
+                        alert=True,
+                    )
+                    self.store.add(ev)
+                    await self._alert(ev)
+            await asyncio.sleep(COOL_RETRY_S * COOL_SCALE)
+        if not tries:
             self._cooled(kind, "the printer")
             return
-        why = "was cancelled" if kind == "print_cancelled" else "stopped with an error"
-        try:
-            await moonraker.heaters_off(self.p.moonraker)
-        except httpx.HTTPError as e:
-            ev = Event(
-                self.p.name,
-                "heaters_left_on",
-                "critical",
-                f"The {' and '.join(hot)} still heat {grace:g} s after the print {why}; switching them off failed ({e})",
-                alert=True,
-            )
+        self._cooled(kind, "the warden")
+        if alerted_at:
+            msg = f"The heaters are off now, after {tries} {'try' if tries == 1 else 'tries'}."
         else:
-            self._cooled(kind, "the warden")
-            ev = Event(
-                self.p.name,
-                "heaters_off_after_failure",
-                "warning",
-                f"Heaters off: the {' and '.join(hot)} still heated {grace:g} s after the print {why}.",
-                alert=True,
-            )
+            msg = f"Heaters off: the {was_hot} still heated {grace:g} s after the print {why}."
+        ev = Event(self.p.name, "heaters_off_after_failure", "warning", msg, alert=True)
         self.store.add(ev)
-        await self._alert(ev)
+        # the all-clear for a critical alert goes out in quiet hours too
+        await self._alert(ev, always=bool(alerted_at))
+
+    async def _targets_zero(self) -> bool:
+        """Whether the heater targets read 0 within `COOL_CONFIRM_S` of the command."""
+        for _ in range(COOL_CONFIRM_S):
+            if not self._hot():
+                return True
+            await asyncio.sleep(COOL_SCALE)
+        return not self._hot()
 
     def _cooled(self, kind: str, by: str) -> None:
         if self.jobs:
@@ -594,13 +689,185 @@ class PrinterWatcher:
                 )
         return None
 
+    def _blame_shutdown(self, ev: Event) -> None:
+        """A stop button on a printer that resets its file ends the print as a cancel, and the shutdown follows within
+        a second: that job's cause is the shutdown, not an operator's cancel."""
+        if not self.jobs:
+            return
+        for j in self.jobs.list(self.p.name, 5, ("failed",)):
+            ago = ev.ts - float(j.get("finished_at") or 0)
+            if 0 <= ago <= SHUTDOWN_AFTER_S and not j.get("failure_cause"):
+                self._blame(j, ev.data)
+                return
+
+    def _blame(self, job: dict[str, Any], data: dict[str, Any]) -> None:
+        assert self.jobs
+        cause = str(data.get("cause") or "unknown")
+        self.jobs.note(
+            job["id"],
+            f"ended by a Klipper shutdown ({cause.replace('_', ' ')})",
+            failure_cause=cause,
+            failure_detail=str(data.get("state_message") or "")[:400],
+        )
+
+    @property
+    def _outside(self) -> str:
+        """Stands in for the job id while the printer runs a print the warden did not stage."""
+        return f"outside:{self.p.name}"
+
+    def _taken(self, ref: str) -> dict[str, Any]:
+        """What the running print (a job id, or `_outside`) has already had deducted: mm, its cost (None once any part
+        had no price), and `paused_mm`, the filament used at its last pause."""
+        raw = self.jobs.kv_get(f"spool_taken:{ref}") if self.jobs else None
+        return json.loads(raw) if raw else {"mm": 0.0, "cost": 0.0, "paused_mm": None}
+
+    def _keep_taken(self, ref: str, taken: dict[str, Any]) -> None:
+        assert self.jobs
+        self.jobs.kv_set(f"spool_taken:{ref}", json.dumps(taken))
+
+    def _running(self) -> tuple[str, dict[str, Any] | None, float] | None:
+        """The print on the printer now: its `_taken` reference, its job (None when started outside), mm used."""
+        ps = self.mr.state.get("print_stats", {})
+        if not self.jobs or ps.get("state") not in ("printing", "paused"):
+            return None
+        used = float(ps.get("filament_used") or 0)
+        job = self.jobs.find_active(self.p.name)
+        if job and job["remote_name"] == ps.get("filename"):
+            return job["id"], job, used
+        return self._outside, None, used
+
+    def _note_pause(self) -> None:
+        """A spool is changed while the print is paused, but often recorded later: remember what was used by then."""
+        if run := self._running():
+            self._keep_taken(run[0], {**self._taken(run[0]), "paused_mm": run[2]})
+
+    def _spool_of(self, job: dict[str, Any] | None) -> int | None:
+        assert self.jobs
+        sid = (
+            job.get("spool_id")
+            if job
+            else self.jobs.kv_get(f"active_spool:{self.p.name}")
+        )
+        return int(sid) if sid else None
+
+    async def take_so_far(
+        self, spool_id: int, at_pause: bool = False
+    ) -> dict[str, Any] | None:
+        """Deduct what the running print has used from `spool_id`, when that is the spool it runs on: before the spool
+        is weighed (`at_pause` False: up to now) or taken off (up to the last pause). None when it is not."""
+        async with self._spool_lock:
+            run = self._running()
+            if not run or self._spool_of(run[1]) != spool_id:
+                return None
+            return await self._take(run, spool_id, at_pause)
+
+    async def _take(
+        self,
+        run: tuple[str, dict[str, Any] | None, float],
+        spool_id: int,
+        at_pause: bool,
+    ) -> dict[str, Any] | None:
+        ref, job, used = run
+        taken = self._taken(ref)
+        if (
+            at_pause
+            and taken["paused_mm"] is not None
+            and taken["paused_mm"] >= taken["mm"]
+        ):
+            used = taken["paused_mm"]
+        mm = used - taken["mm"]
+        if mm <= 0:
+            return None
+        grams = used_grams(job or {}, mm)
+        error, price = None, None
+        if self.spoolman and self.p.track_spool_usage:
+            try:
+                price = (await self.spoolman.use_length(spool_id, mm)).get(
+                    "price_per_g"
+                )
+            except (httpx.HTTPError, KeyError, ValueError) as e:
+                error = moonraker.why(e)
+                log.warning("%s spool %s: %s", self.p.name, spool_id, error)
+        cost = taken["cost"]
+        taken["cost"] = (
+            cost + grams * price
+            if cost is not None and price and grams is not None
+            else None
+        )
+        taken["mm"] = used
+        self._keep_taken(ref, taken)
+        if job and self.jobs:
+            self.jobs.note(
+                job["id"],
+                f"spool {spool_id}: -{mm:.0f} mm so far"
+                + (f", failed: {error}" if error else ""),
+            )
+        return {
+            "code": f"S{spool_id}",
+            "mm": round(mm),
+            "grams": round(grams, 1) if grams is not None else None,
+            "error": error,
+        }
+
+    async def change_spool(self, spool_id: int) -> dict[str, Any] | None:
+        """Another spool goes on. During a print, what it used so far comes off the spool that leaves, and the rest will
+        come off this one. Returns what was taken. A print with no spool on record is this spool's from the start."""
+        async with self._spool_lock:
+            run = self._running()
+            if not run or (old := self._spool_of(run[1])) == spool_id:
+                return None
+            charged = await self._take(run, old, True) if old else None
+            if run[1] and self.jobs:
+                self.jobs.note(
+                    run[1]["id"], f"spool {spool_id} put on", spool_id=spool_id
+                )
+            return charged
+
+    async def _settle_outside(self, ev: Event) -> None:
+        """A print started at the printer or from Mainsail ended: its filament comes off the loaded spool. Never raises."""
+        if not self.jobs or not self.spoolman or not self.p.track_spool_usage:
+            return
+        async with self._spool_lock:
+            sid = self._spool_of(None)
+            mm = float(ev.data["filament_used_mm"]) - self._taken(self._outside)["mm"]
+            self.jobs.kv_delete(f"spool_taken:{self._outside}")
+            if not sid or mm <= 0:
+                return
+            name = str(ev.data.get("filename") or "a print").split("/")[-1]
+            try:
+                before = (await self.spoolman.spool(sid)).get("remaining_g")
+                left = (await self.spoolman.use_length(sid, mm)).get("remaining_g")
+            except (httpx.HTTPError, KeyError, ValueError) as e:
+                text = (
+                    f"S{sid} update for {name} ({mm:.0f} mm) failed: {moonraker.why(e)}"
+                )
+                log.warning("%s %s", self.p.name, text)
+            else:
+                text = f"S{sid}: {name}, started outside the warden, used " + (
+                    f"{before - left:.0f} g; {left:.0f} g left"
+                    if before is not None and left is not None
+                    else f"{mm:.0f} mm"
+                )
+            self.store.add(
+                Event(
+                    self.p.name,
+                    "outside_print_counted",
+                    "info",
+                    text,
+                    {"spool_id": sid, "used_mm": round(mm)},
+                    alert=False,
+                )
+            )
+
     async def settle_spool(
         self,
         job: dict[str, Any],
         used_mm: float | None,
         duration_s: float | None = None,
+        deduct: bool = True,
     ) -> None:
-        """Record what the print took (time, filament, grams, cost) and deduct it from the job's spool. Never raises."""
+        """Record what the print took (time, filament, grams, cost) and deduct it from the job's spool, less what was
+        taken off an earlier spool (or before a weigh-in) during the print. Never raises."""
         if not self.jobs:
             return
         fields: dict[str, Any] = {}
@@ -612,24 +879,87 @@ class PrinterWatcher:
             if fields:
                 self.jobs.note(job["id"], f"printed {duration_s:.0f} s", **fields)
             return
-        grams = used_grams(job, used_mm)
-        fields.update(filament_used_mm=used_mm, grams_used=grams)
+        async with self._spool_lock:
+            # a swap during the print changed the job's spool after the caller read it
+            sid = self.jobs.get(job["id"]).get("spool_id")
+            taken = self._taken(job["id"])
+            rest = max(0.0, used_mm - taken["mm"])
+            fields.update(filament_used_mm=used_mm, grams_used=used_grams(job, used_mm))
+            spool: dict[str, Any] | None = None
+            note = f"used {used_mm:.0f} mm"
+            if self.spoolman and sid:
+                try:
+                    if self.p.track_spool_usage and deduct and rest:
+                        spool = await self.spoolman.use_length(int(sid), rest)
+                        note = f"spool {sid}: -{rest:.0f} mm, {spool.get('remaining_g') or 0:.0f} g left"
+                    else:
+                        spool = await self.spoolman.spool(int(sid))
+                except (httpx.HTTPError, KeyError, ValueError) as e:
+                    why = moonraker.why(e)
+                    log.warning("%s spool %s failed: %s", self.p.name, sid, why)
+                    note = f"spool {sid} update for {rest:.0f} mm failed: {why}"
+            grams, price = used_grams(job, rest), (spool or {}).get("price_per_g")
+            if grams is not None and price and taken["cost"] is not None:
+                fields["cost"] = round(taken["cost"] + grams * price, 2)
+            self.jobs.kv_delete(f"spool_taken:{job['id']}")
+            self.jobs.note(job["id"], note, **fields)
+
+    async def recount_jobs(self) -> None:
+        """Failed jobs recorded with no filament (a printer that zeroes its counters on cancel, a shutdown) get their
+        time and filament from Moonraker's history. The spool is charged too, unless it was weighed or retired since."""
+        if not self.jobs:
+            return
+        now = time.time()
+        jobs = [
+            j
+            for j in self.jobs.list(self.p.name, 50, ("failed",))
+            if not j.get("filament_used_mm")
+            and j.get("started_at")
+            and RECOUNT_AFTER_S < now - float(j.get("finished_at") or 0) < RECOUNT_S
+        ]
+        if not jobs:
+            return
+        try:
+            history = await moonraker.history(self.p.moonraker, 200)
+        except (httpx.HTTPError, ValueError) as e:
+            log.info("%s history unavailable: %s", self.p.name, moonraker.why(e))
+            return
+        for job, used, duration in reconcile.uncounted(jobs, history):
+            deduct = await self._still_counts(job)
+            await self.settle_spool(job, used, duration, deduct)
+            self.store.add(
+                Event(
+                    self.p.name,
+                    "job_recounted",
+                    "info",
+                    f"{job['name']} ({job['id']}) ran {took(duration or 0)} and used {used:.0f} mm, from the printer's history"
+                    + ("" if deduct else "; the spool's count was left alone"),
+                    {"job_id": job["id"], "used_mm": round(used)},
+                    alert=False,
+                )
+            )
+            if not job.get("failure_cause"):
+                self._blame_past_shutdown(job)
+
+    def _blame_past_shutdown(self, job: dict[str, Any]) -> None:
+        end = float(job["finished_at"])
+        for e in self.store.query(self.p.name, since=end, limit=100000):
+            if e["kind"] == "klippy_shutdown" and e["ts"] - end <= SHUTDOWN_AFTER_S:
+                self._blame(job, e["data"])
+                return
+
+    async def _still_counts(self, job: dict[str, Any]) -> bool:
+        """Whether a past job's filament is still missing from its spool: not since a scale reading, nor once retired."""
         sid = job.get("spool_id")
-        spool: dict[str, Any] | None = None
-        note = f"used {used_mm:.0f} mm"
-        if self.spoolman and sid:
-            try:
-                if self.p.track_spool_usage:
-                    spool = await self.spoolman.use_length(int(sid), used_mm)
-                    note = f"spool {sid}: -{used_mm:.0f} mm, {spool.get('remaining_g') or 0:.0f} g left"
-                else:
-                    spool = await self.spoolman.spool(int(sid))
-            except (httpx.HTTPError, KeyError, ValueError) as e:
-                log.warning("%s spool %s failed: %s", self.p.name, sid, e)
-                note = f"spool {sid} update for {used_mm:.0f} mm failed: {e}"
-        if spool and grams is not None and spool.get("price_per_g"):
-            fields["cost"] = round(grams * spool["price_per_g"], 2)
-        self.jobs.note(job["id"], note, **fields)
+        if not (self.jobs and self.spoolman and sid):
+            return False
+        raw = self.jobs.kv_get(f"weighed:{sid}")
+        if raw and float(json.loads(raw)["t"]) > float(job["finished_at"]):
+            return False
+        try:
+            return not (await self.spoolman.spool(int(sid))).get("archived")
+        except (httpx.HTTPError, KeyError, ValueError):
+            return False
 
     async def _estimate_energy(
         self, job: dict[str, Any], duration_s: float
@@ -1283,14 +1613,18 @@ class PrinterWatcher:
             return False
         return await self.ha.state(self.cfg.quiet_entity) in self.cfg.quiet_states
 
-    async def _alert(self, ev: Event) -> None:
-        """Critical always goes out; info and warning respect the per-kind cooldown and quiet hours."""
+    async def _alert(self, ev: Event, always: bool = False) -> None:
+        """Critical (or `always`) goes out; info and warning respect the per-kind cooldown and quiet hours."""
         if not self.ha:
             return
         now = time.time()
-        if ev.severity != "critical" and (
-            now - self.last_alert.get(ev.kind, 0) < self.cfg.alert_cooldown_s
-            or await self.quiet()
+        if (
+            ev.severity != "critical"
+            and not always
+            and (
+                now - self.last_alert.get(ev.kind, 0) < self.cfg.alert_cooldown_s
+                or await self.quiet()
+            )
         ):
             return
         self.last_alert[ev.kind] = now

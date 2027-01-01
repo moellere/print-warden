@@ -205,6 +205,13 @@ async def test_garagex4_replays_under_the_warden(tmp_path):
             assert any(
                 "print_cancelled" in (e.get("note") or "") for e in cancelled["log"]
             )
+
+            async def counted():
+                j = await w.call("job_status", job_id=jobs["demo-a"])
+                return j if j.get("print_duration_s") else None
+
+            # this printer zeroes its counters when it cancels; the job keeps the last reading before that
+            assert (await _until(counted, 10))["filament_used_mm"] > 300
             stopped = await _until(lambda: settled(jobs["demo-b"]), 60)
             assert (
                 stopped["state"] == "failed"

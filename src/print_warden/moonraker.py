@@ -190,6 +190,13 @@ async def cancel_print(base_url: str) -> None:
     await heaters_off(base_url)
 
 
+def why(e: Exception) -> str:
+    """An error in words: httpx's timeouts carry no message of their own."""
+    if isinstance(e, httpx.TimeoutException):
+        return str(e) or "no answer in time"
+    return str(e) or type(e).__name__
+
+
 async def heaters_off(base_url: str) -> None:
     """Klipper's TURN_OFF_HEATERS. Klipper's own CANCEL_PRINT leaves the heaters on unless the printer's cancel macro
     switches them off, and a print that ends in an error leaves them as they were."""

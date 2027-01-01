@@ -90,6 +90,9 @@ cancel macro switches them off, and a print that stops with an error leaves them
 - 2 minutes after a print is cancelled or errors, a printer that is idle with Klipper ready but still has a heater
   target gets `TURN_OFF_HEATERS` and a warning alert. A preheat started by hand inside those 2 minutes is switched off
   once, too.
+- it then checks that the heater targets read 0. If they do not, or the command gets no answer, it tries again every
+  30 s, sends a critical alert with the reason (repeated every 10 minutes), and says when they are off. A new print
+  ends the retries; a warden restart does not.
 
 A print that stops with a Klipper error says why. The warden reads `print_stats.message`, the shutdown message and
 the `!! ` errors and last command in Moonraker's gcode store, and classifies them: not homed, move out of range, cold
@@ -136,10 +139,16 @@ answers in chat. Every number comes from rows the warden already keeps; fault te
 - `swap_spool(printer, spool, swapped_by, outgoing_gross_g)`: weighs the outgoing spool when given, makes the new one
   active (and its Spoolman location the printer), says whether it suits the queue (material, grams) and whether it
   is due for drying, and offers the queue again. A new spool that was never weighed also gets a phone prompt: reply
-  with the scale reading, or tap **Full, as labelled**.
+  with the scale reading, or tap **Full, as labelled**. During a print, what it used up to its last pause comes off
+  the outgoing spool and the rest off the new one, so a swap can be recorded after the resume (not after the print
+  has ended: then use `move_spool_use`).
 - `price_spool(spool, price, priced_by)`: what the spool cost, so its prints get a filament cost.
 - `retire_spool(spool, retired_by)`: archives an empty spool and unloads it, and flags one that still had 50 g or more
-  counted. Only prints the warden started come off a spool; ones started from Mainsail do not.
+  counted.
+- `move_spool_use(from_spool, to_spool, grams, moved_by)`: corrects a print counted on the wrong spool, retired ones
+  included (also **Move filament use** on the page).
+- Prints started from Mainsail or at the printer come off the loaded spool too, if the warden is running when they end
+  (`outside_print_counted` in `get_events`). Filament loaded or purged by hand does not.
 - `upkeep.low_spool_g` (default 30, 0 = off): once a print has the loaded spool down to that by count, one phone alert
   with **Pause print**, not in quiet hours. A runout switch cannot see the end of a spool whose filament is tied to it.
   A print also needs 10 % or 10 g to spare, whichever is more, to start.
@@ -185,7 +194,7 @@ on the same print (an error, a cancel, a shutdown, a pause); Obico's failure det
 
 ## History and Home Assistant
 
-Every finished job records Klipper's actual print time, the grams used (Klipper's filament length scaled by the
+Every finished job, cancelled ones included, records Klipper's actual print time, the grams used (Klipper's filament length scaled by the
 slicer's grams per metre) and, when Spoolman has a price for the spool (spool price / initial weight, else the
 filament's), the cost. `printer_stats(days=90)` reports estimate accuracy per printer and quality, failure rates by
 printer / material / quality with the commonest reasons, and prints, hours, grams and cost per month;
@@ -315,7 +324,7 @@ request_start(job_id)       # phone notification with Start / Skip buttons (the 
 waive_blockers(job_id, authorized_by="the operator said: print it anyway")
 start_print(job_id, authorized_by="the operator said: go ahead and print it")   # chat path
 list_spools() / set_active_spool("garagex4", 2)   # Spoolman owns spools; the warden records which one is loaded
-register_spool / weigh_spool / swap_spool / price_spool / retire_spool   # the spool inventory, also on /spools
+register_spool / weigh_spool / swap_spool / price_spool / move_spool_use / retire_spool   # the spool inventory, also on /spools
 ```
 
 When a print ends the warden deducts the filament Klipper reports from the job's spool in Spoolman (set

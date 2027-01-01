@@ -139,6 +139,29 @@ def short_flag(net_g: float, measured_g: float) -> str | None:
     return f"it holds {measured_g:.0f} g, not the {net_g:.0f} g entered: part used already, or short from the maker"
 
 
+def moved(
+    source: dict[str, Any], target: dict[str, Any], grams: float
+) -> tuple[float, float]:
+    """What each spool holds once `grams` of counted use leaves `source` for `target`; refused when it cannot be so."""
+    if not grams > 0:
+        raise ValueError("grams must be above 0")
+    a, b = code(source["id"]), code(target["id"])
+    have, other = source.get("remaining_weight"), target.get("remaining_weight")
+    if have is None or other is None:
+        raise ValueError(
+            f"Spoolman has no remaining weight for {a if have is None else b}"
+        )
+    left_a, left_b = float(have) + grams, float(other) - grams
+    net = source.get("initial_weight") or (source.get("filament") or {}).get("weight")
+    if net and left_a > float(net) + 0.5:
+        raise ValueError(
+            f"{a} would hold {left_a:.0f} g, more than its {float(net):.0f} g net weight"
+        )
+    if left_b < 0:
+        raise ValueError(f"{b} has only {float(other):.0f} g left")
+    return left_a, left_b
+
+
 def leftover_flag(spool: str, counted_g: float | None) -> str | None:
     """An emptied spool that still had filament on the books: its start weight or the counting was wrong."""
     if counted_g is None or counted_g < LEFTOVER_G:
