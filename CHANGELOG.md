@@ -1,8 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.32.1
 
-**Upgrade notes:** none.
+Since 0.32.0: the warden's bare address opens the status page. **Upgrade notes:** none.
 
 - **The bare address opens the status page** (Phase 84): `http://<warden>:8710/` used to answer "not found".
 
