@@ -39,6 +39,7 @@ from .jobs import JobStore
 from .moonraker import MoonrakerClient
 from .rules import RuleEngine, took, with_mains_off
 from .spoolman import Spoolman
+from .upkeep_checks import clock_skew
 
 log = logging.getLogger(__name__)
 FINAL_KINDS = ("print_complete", "print_cancelled", "print_error")
@@ -875,6 +876,8 @@ class PrinterWatcher:
             fields["print_duration_s"] = float(duration_s)
             if self.meter is None and self.p.print_w is not None:
                 fields.update(await self._estimate_energy(job, float(duration_s)))
+        if used_mm is not None:
+            used_mm = max(0.0, used_mm)  # a print stopped after its first retraction
         if used_mm is None:
             if fields:
                 self.jobs.note(job["id"], f"printed {duration_s:.0f} s", **fields)
@@ -910,9 +913,15 @@ class PrinterWatcher:
         if not self.jobs:
             return
         now = time.time()
+        failed = self.jobs.list(self.p.name, 50, ("failed",))
+        for j in failed:
+            if (j.get("filament_used_mm") or 0) < 0:  # 0.32 stored a retraction
+                self.jobs.note(
+                    j["id"], "used no filament", filament_used_mm=0, grams_used=0
+                )
         jobs = [
             j
-            for j in self.jobs.list(self.p.name, 50, ("failed",))
+            for j in failed
             if not j.get("filament_used_mm")
             and j.get("started_at")
             and RECOUNT_AFTER_S < now - float(j.get("finished_at") or 0) < RECOUNT_S
@@ -924,7 +933,14 @@ class PrinterWatcher:
         except (httpx.HTTPError, ValueError) as e:
             log.info("%s history unavailable: %s", self.p.name, moonraker.why(e))
             return
-        for job, used, duration in reconcile.uncounted(jobs, history):
+        found = reconcile.uncounted(jobs, history)
+        if missed := {j["id"] for j in jobs} - {j["id"] for j, _, _ in found}:
+            log.info(
+                "%s: no filament in the printer's history for %s",
+                self.p.name,
+                ", ".join(sorted(missed)),
+            )
+        for job, used, duration in found:
             deduct = await self._still_counts(job)
             await self.settle_spool(job, used, duration, deduct)
             self.store.add(
@@ -1070,9 +1086,12 @@ class PrinterWatcher:
         jobs = self.jobs.list(self.p.name, 20, states)
         settled: list[tuple[str, str]] = []
         history: list[dict[str, Any]] | None = []
+        skew = 0.0
         if any(j["state"] == "printing" for j in jobs):
             try:
                 history = await moonraker.history(self.p.moonraker)
+                async with httpx.AsyncClient(timeout=10) as c:
+                    skew = await clock_skew(self.p.moonraker, c) or 0.0
             except httpx.HTTPError as e:
                 log.warning(
                     "%s history unavailable, printing jobs left as is: %s",
@@ -1083,7 +1102,7 @@ class PrinterWatcher:
         for j in jobs:
             if j["state"] == "printing" and history is None:
                 continue
-            verdict = reconcile.decide(j, st, history or [])
+            verdict = reconcile.decide(j, st, history or [], skew)
             if not verdict:
                 continue
             state, note, used, duration = verdict

@@ -18,9 +18,13 @@ PENDING = ("staged", "awaiting_approval", "approved")
 
 
 def decide(
-    job: dict[str, Any], status: dict[str, Any], history: list[dict[str, Any]]
+    job: dict[str, Any],
+    status: dict[str, Any],
+    history: list[dict[str, Any]],
+    skew: float = 0.0,
 ) -> tuple[str, str, float | None, float | None] | None:
-    """Return (new_state, note, filament_used_mm, print_duration_s) or None when the job's state still holds."""
+    """Return (new_state, note, filament_used_mm, print_duration_s) or None when the job's state still holds. `skew`
+    is the printer host's clock minus the warden's: history carries the printer's."""
     remote = job.get("remote_name") or ""
     on_printer = status.get("filename") == remote and status.get("state") in (
         "printing",
@@ -34,7 +38,7 @@ def decide(
         return None
     if job["state"] != "printing" or on_printer:
         return None
-    started = job.get("started_at") or 0
+    started = (job.get("started_at") or 0) + skew
     for h in history:
         if h.get("filename") != remote or (h.get("start_time") or 0) < started - 120:
             continue
@@ -56,17 +60,29 @@ def decide(
 def uncounted(
     jobs: list[dict[str, Any]], history: list[dict[str, Any]]
 ) -> list[tuple[dict[str, Any], float, float | None]]:
-    """(job, filament_used_mm, print_duration_s) for the jobs whose print in Moonraker's history (same file, started
-    within two minutes) did use filament."""
+    """(job, filament_used_mm, print_duration_s) for the jobs whose print in Moonraker's history did use filament."""
     out = []
     for j in jobs:
-        for h in history:
-            if (
-                h.get("filename") == j.get("remote_name")
-                and abs(float(h.get("start_time") or 0) - float(j["started_at"])) <= 120
-                and h.get("status") in HISTORY_FAILED
-                and h.get("filament_used")
-            ):
-                out.append((j, float(h["filament_used"]), h.get("print_duration")))
-                break
+        rows = [h for h in history if _same_print(j, h)]
+        if not rows:
+            continue
+        h = min(rows, key=lambda h: _apart(j, h))
+        if h.get("status") in HISTORY_FAILED and (h.get("filament_used") or 0) > 0:
+            out.append((j, float(h["filament_used"]), h.get("print_duration")))
     return out
+
+
+def _apart(job: dict[str, Any], row: dict[str, Any]) -> float:
+    return abs(float(row.get("start_time") or 0) - float(job["started_at"]))
+
+
+def _same_print(job: dict[str, Any], row: dict[str, Any]) -> bool:
+    """Same file, and started within two minutes; or, as the printer's clock may have been off, within a day and as
+    long from start to end."""
+    if row.get("filename") != job.get("remote_name"):
+        return False
+    if _apart(job, row) <= 120:
+        return True
+    ran = float(job.get("finished_at") or 0) - float(job["started_at"])
+    total = float(row.get("total_duration") or 0)
+    return total > 0 and abs(total - ran) <= 30 and _apart(job, row) <= 86400

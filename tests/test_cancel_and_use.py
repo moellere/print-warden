@@ -424,3 +424,38 @@ def test_history_is_matched_by_file_and_start():
         {"filament_used": 0},
     ):
         assert reconcile.uncounted([job], [{**row, **other}]) == []
+
+
+def test_history_is_matched_when_the_printers_clock_is_off():
+    job = {"remote_name": "a", "started_at": 1000, "finished_at": 2443}
+    row = {"filename": "a", "start_time": 820, "status": "cancelled", "filament_used": 9, "total_duration": 1441}  # fmt: skip
+    assert reconcile.uncounted([job], [row]) == [(job, 9.0, None)]
+    for other in (
+        {"filename": "b"},
+        {"total_duration": 1300},
+        {"total_duration": None},
+        {"start_time": 820 - 2 * 86400},
+        {"filament_used": -1},
+    ):
+        assert reconcile.uncounted([job], [{**row, **other}]) == []
+    # the nearest print of the file decides
+    again = {**row, "start_time": 1001, "filament_used": 5}
+    assert reconcile.uncounted([job], [row, again]) == [(job, 5.0, None)]
+
+
+async def test_a_retraction_is_not_filament_used(shop, monkeypatch):
+    sm, w = shop  # noqa: F811
+    job = _job(w)
+    now = time.time()
+    server.JOBS.transition(job["id"], "failed", started_at=now - 900, finished_at=now - 600, filament_used_mm=-1, grams_used=-0.003)  # fmt: skip
+
+    async def history(base, limit=50):
+        return []
+
+    monkeypatch.setattr(watcher_mod.moonraker, "history", history)
+    await w.recount_jobs()
+    j = server.JOBS.get(job["id"])
+    assert (j["filament_used_mm"], j["grams_used"]) == (0, 0)
+    await w.settle_spool(j, -1.0)
+    assert server.JOBS.get(job["id"])["filament_used_mm"] == 0
+    assert sm.left() == [300, 400]

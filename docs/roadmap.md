@@ -1010,6 +1010,17 @@ Done when: a spool is changed during a real print and both counts match the scal
 
 Done when: opening the warden's address with no path shows the status page.
 
+## Phase 85 — A printer clock that is off no longer hides a print ✅ (build)
+
+After the update to 0.32.1 the December cancels still read 0 g: their history was matched by start time within two
+minutes, and garagex4's clock had been 112 s behind and drifting.
+
+- ✅ A past cancel is matched to the printer's history by file and by how long it ran, whatever the clock said.
+- ✅ A print settled after a restart is matched with the clock's measured difference taken into account.
+- ✅ A print stopped before it extruded anything is 0 g, not negative; the one record that said so is corrected.
+
+Done when: the December cancels show their real time and grams.
+
 ## Proposed, not scheduled
 
 - **A Bambu Lab backend**: a printer-link seam so a Bambu printer runs under the same start rules, bed check and
