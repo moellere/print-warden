@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+**Upgrade notes:** none. Past cancels that 0.32 missed are corrected at the next connection to the printer.
+
+- **A printer clock that is off no longer hides a print** (Phase 85): past cancels are matched to the printer's history
+  by file and by how long they ran, and a print that ended while the warden was off is matched with the clock's
+  difference taken into account.
+- A print stopped before it extruded anything is recorded as 0 g, not as a tiny negative amount.
+
 ## 0.32.1
 
 Since 0.32.0: the warden's bare address opens the status page. **Upgrade notes:** none.

@@ -51,3 +51,10 @@ def test_pending_job_found_printing():
     st = {"filename": REMOTE, "state": "printing"}
     assert decide(_job("staged"), st, [])[0] == "printing"
     assert decide(_job("awaiting_approval"), {"state": "standby"}, []) is None
+
+
+def test_a_slow_printer_clock_does_not_lose_the_print():
+    hist = [{"filename": REMOTE, "status": "completed", "start_time": 800}]
+    job = _job("printing")
+    assert decide(job, {"state": "standby"}, hist)[0] == "failed"
+    assert decide(job, {"state": "standby"}, hist, -195.0)[0] == "done"
