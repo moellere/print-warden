@@ -1021,6 +1021,13 @@ minutes, and garagex4's clock had been 112 s behind and drifting.
 
 Done when: the December cancels show their real time and grams.
 
+## Phase 86 — Merging a release publishes it ✅ (build)
+
+- ✅ The Release workflow runs on `main`: a version with no tag yet is tested, published and then tagged. No tag is
+  pushed by hand.
+
+Done when: a release goes out with no hand-pushed tag.
+
 ## Proposed, not scheduled
 
 - **A Bambu Lab backend**: a printer-link seam so a Bambu printer runs under the same start rules, bed check and
