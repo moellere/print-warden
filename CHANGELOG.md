@@ -1,8 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.32.2
 
-**Upgrade notes:** none. Past cancels that 0.32 missed are corrected at the next connection to the printer.
+Since 0.32.1: past prints are found in the printer's history even when its clock is off. **Upgrade notes:** none. Past cancels that 0.32 missed are corrected at the next connection to the printer.
 
 - **A printer clock that is off no longer hides a print** (Phase 85): past cancels are matched to the printer's history
   by file and by how long they ran, and a print that ended while the warden was off is matched with the clock's
