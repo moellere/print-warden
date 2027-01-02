@@ -27,7 +27,7 @@ uv run pytest -q
 - A behaviour change an operator would notice updates `README.md`, `docs/roadmap.md` and `CHANGELOG.md`
   (`## Unreleased` with **Upgrade notes:**) in the same PR.
 - **Releases:** bump `pyproject.toml`'s version, `uv lock`, turn `## Unreleased` into `## X.Y.Z` with a "Since
-  <previous>:" summary, and open a "Release X.Y.Z" PR. After that release PR merges and main is green, Claude may
-  push its `vX.Y.Z` tag on the merged release commit and watch the Release workflow (it publishes the image to
-  ghcr.io; there are no GitHub Release objects). Never retag, never delete a tag, never force-push a tag.
+  <previous>:" summary, and open a "Release X.Y.Z" PR. Merging it is the release: the
+  Release workflow tests main, publishes the image to ghcr.io and tags the commit `vX.Y.Z` (there are no GitHub
+  Release objects). Claude watches that run; nobody pushes a tag by hand. Never retag, never delete a tag, never force-push a tag.
 - Never commit secrets (`.env`, tokens, printer credentials).
